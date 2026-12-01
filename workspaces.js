@@ -12,6 +12,19 @@ export function publicManifest(manifest) {
   return { repositories: manifest.repositories.map(({ key, baseRef, targetRef, sha, branch, writable }) => ({ key, baseRef, targetRef, sha, branch, writable })) }
 }
 
+export async function inspectRepository(path) {
+  if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096) throw new Error('请选择 Git 仓库的绝对目录。')
+  try {
+    const source = await realpath(path)
+    if (!(await lstat(source)).isDirectory() || await realpath(await git(source, 'rev-parse', '--show-toplevel')) !== source) throw new Error('not a Git root')
+    const remotes = (await git(source, 'remote')).split('\n').filter(value => KEY.test(value))
+    const refs = (await git(source, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags')).split('\n').filter(value => value && !value.endsWith('/HEAD'))
+    return { path: source, remotes, refs }
+  } catch {
+    throw new Error('无法读取仓库，请选择已存在的 Git 仓库根目录。')
+  }
+}
+
 export async function prepareWorkspace({ workspaceRoot, project, jobId }) {
   if (!KEY.test(jobId ?? '')) throw new Error('invalid job identifier')
   if (!isAbsolute(workspaceRoot ?? '') || !project.repositories?.length) throw new Error('invalid workspace configuration')

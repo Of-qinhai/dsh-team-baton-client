@@ -12,6 +12,43 @@ requests. Legacy room authentication and the HTTP bridge are unchanged.
 
 ## Configure once
 
+### Visual configuration (0.4.0+)
+
+Open Baton and select **自动接单配置** (the branch icon next to the existing
+directory settings). Add a project key matching the server's authorization and
+one or more repositories. Each repository can reuse an existing local environment
+directory or use the directory picker.
+
+Select **读取分支** to inspect local Git remotes and existing branch references,
+then explicitly select the development baseline and delivery target. Inspection
+does not fetch, switch branches or create worktrees. If a remote branch is missing,
+update that repository's remote references using your usual Git workflow and read
+the list again. The delivery target records the expected review destination; it
+does not authorize an automatic push or merge.
+
+Choose a task workspace root outside all source repositories. The optional
+material settings select a Meegle profile and the exact available PRD/design
+reader tool names. Save once per project; new tasks reuse these defaults. Existing
+task rounds retain their original baseline, branch, worktree and session.
+
+The panel reuses the private `workerToken` from an existing valid `projects.json`,
+or a private `dispatch-registration.json` with `{workerId,workerToken}` matching
+the current installation. Administrators provision that registration after
+authorizing the installation on the server. The panel displays only whether
+credentials are ready; it never receives or replaces the token. Missing
+registration requires administrator setup before saving. Cloud group/person
+authorization is managed separately.
+
+**Saving requires a Baton plugin reload to take effect.** Automatic dispatch stays
+off unless **插件重载后自动接单** is explicitly selected. Saving neither starts
+a session nor changes a running worker; the currently loaded configuration stays
+active until reload, including when disabling dispatch. Finish/reconcile active
+work before reloading the plugin. Saved projects/settings use private 0600 files
+and preserve unrelated settings. You do not need to edit JSON for ordinary
+repository or branch configuration.
+
+### Command-line configuration
+
 First run `baton-setup` for the server URL, shared secret and display name. Create
 a JSON draft using **your actual values** for the placeholders below; the example
 does not identify a real project or choose its baseline for you.

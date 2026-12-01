@@ -11,6 +11,12 @@ yourself, or get your team's endpoint and shared secret from its administrator.
 
 ## Requirements
 
+Since 0.4.0, **自动接单配置** in the Baton toolbar lets you configure projects,
+reuse local environment directories, inspect Git branches and select development
+baselines and delivery targets. Configure each project once, with one or more
+repositories, then reload the plugin. Installation credentials remain private on
+the host. See [visual configuration](DISPATCH.md#visual-configuration-040).
+
 - DSH Desktop. Verified on Electron 44 / Node 24; other versions may change the
   `sessionController` / `workspaceRegistry` / `uiWorkspace` interfaces used here.
 - A running `baton-server`, or your team's endpoint and secret.

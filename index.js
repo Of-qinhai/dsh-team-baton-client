@@ -13,6 +13,7 @@ import { BatonConnection, readSecret, validateServerUrl } from './connection.js'
 import { BatonStartError, LocalState, PHASE, createStarter } from './session.js'
 import { acquireDispatchLock, createDshAdapter, DispatchWorker, JobStore } from './jobs.js'
 import { loadProjects } from './projects.js'
+import { createProjectSettings } from './project-settings.js'
 
 export const name = 'baton'
 export const inject = ['tools', 'sessionController', 'workspaceRegistry', 'connection']
@@ -127,6 +128,7 @@ export async function apply(ctx, config) {
   const settings = await loadSettings(base)
   const cfg = normalizeConfig({ ...config, ...settings })
   const identity = await loadIdentity(base)
+  const projectSettings = createProjectSettings({ base, projectsFile: cfg.projectsFile, userId: identity.userId, enabled: cfg.dispatchEnabled })
   const state = new LocalState(join(base, 'state.json'))
   await state.load()
 
@@ -399,6 +401,15 @@ export async function apply(ctx, config) {
         const body = await request.json()
         const action = body?.action
         if (action === 'snapshot') return json(panelSnapshot())
+        if (action === 'projects.list') {
+          try { return json({ ok: true, ...await projectSettings.list() }) } catch { return json({ ok: false, error: '项目配置无法读取，请检查本机私有配置文件格式与权限。' }, 400) }
+        }
+        if (action === 'projects.inspect') {
+          try { return json({ ok: true, ...await projectSettings.inspect(body.path) }) } catch (error) { return json({ ok: false, error: error.message }, 400) }
+        }
+        if (action === 'projects.save') {
+          try { return json({ ok: true, ...await projectSettings.save(body) }) } catch (error) { return json({ ok: false, error: error.message }, 400) }
+        }
         if (action === 'session') {
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
           if (!sessionId) return json({ ok: false, error: 'sessionId is required' }, 400)

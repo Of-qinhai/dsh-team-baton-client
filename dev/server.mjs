@@ -34,6 +34,7 @@ const state = {
     task(6, '评审消息中心的设计方案', me, xu, 'design', 'pending', 130),
   ],
   local: {}, outbox: [], environments: [{ key: 'frontend', label: '前端工作区', cwd: '/example/workspace/web' }, { key: 'backend', label: '后端工作区', cwd: '/example/workspace/api' }],
+  projectSettings: { enabled: false, credentialReady: true, reloadRequired: false, configuration: { version: 1, workspaceRoot: '/example/baton-workspaces', projects: [] } },
 }
 state.local[state.tasks[3].taskId] = { taskId: state.tasks[3].taskId, phase: 'needs-review', sessionId: 'session-preview-existing', cwd: '/example/workspace/api' }
 const initialState = structuredClone(state)
@@ -79,6 +80,16 @@ const server = createServer(async (request, response) => {
     if (request.url !== '/api/baton') return send(response, { ok: false }, 404)
     if (body.action === 'snapshot') return send(response, { ...state, tasks: state.tasks.filter(task => (task.from.userId === state.userId ? task.fromVisibility : task.toVisibility) !== 'deleted') })
     if (body.action === 'environments.list') return send(response, { ok: true, environments: state.environments })
+    if (body.action === 'projects.list') return send(response, { ok: true, ...state.projectSettings })
+    if (body.action === 'projects.inspect') {
+      if (!['/example/workspace/web', '/example/workspace/api'].includes(body.path)) return send(response, { ok: false, error: '无法读取仓库，请选择已存在的 Git 仓库根目录。' }, 400)
+      return send(response, { ok: true, path: body.path, remotes: ['origin', 'upstream'], refs: ['refs/heads/dev', 'refs/remotes/origin/dev', 'refs/remotes/origin/release', 'refs/remotes/upstream/main'] })
+    }
+    if (body.action === 'projects.save') {
+      if (body.configuration.projects.length === 0 || body.configuration.projects.some(project => !project.repositories.length)) return send(response, { ok: false, error: '至少需要一个项目和仓库。' }, 400)
+      state.projectSettings = { enabled: body.enabled, configuration: body.configuration, credentialReady: true, reloadRequired: true }
+      return send(response, { ok: true, ...state.projectSettings })
+    }
     if (body.action === 'environments.save') {
       const next = Array.isArray(body.environments) ? body.environments.map(entry => ({ key: entry.key, label: entry.label, cwd: entry.cwd })) : []
       state.environments = next

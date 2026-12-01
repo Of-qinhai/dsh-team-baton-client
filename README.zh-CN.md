@@ -9,6 +9,8 @@ Baton 的 DSH 侧：接收队友的任务、人工确认后在你配置的目录
 
 ## 要求
 
+0.4.0 起可在 Baton 顶栏的 **自动接单配置** 中管理项目、复用已有工作目录、读取 Git 分支并选择开发基准和交付目标。每个项目只需配置一次，支持多个仓库；保存后重载插件生效。设备凭据保持在本机私有文件中，不显示在界面。完整说明见 [自动接单配置](DISPATCH.md#visual-configuration-040)。
+
 - DSH Desktop。已在 Electron 44 / Node 24 验证；其他版本可能改变
   `sessionController` / `workspaceRegistry` / `uiWorkspace` 的接口。
 - 一个运行中的 `baton-server`，或团队的服务地址和密钥。

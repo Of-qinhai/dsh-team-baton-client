@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } = React
     const API = '/api/baton'
     const CSS = `
 .bt-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.125rem;min-height:1.125rem;padding:0 .375rem;border-radius:.375rem;background:#dcece3;color:#315c48;font-size:var(--bt-text-2xs);font-weight:700;line-height:1.35}
@@ -175,6 +175,21 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 .bt-env-row{margin-bottom:6px}
 .bt-env-row input{background:var(--bt-bg);border:1px solid var(--bt-line);border-radius:.4375rem;min-height:2rem;padding:6px 8px;color:var(--bt-fg);width:100%;min-width:0;font-size:var(--bt-text-sm)}
 .bt-env-actions{display:flex;gap:2px;justify-content:flex-end}
+.bt-dialog.bt-project-dialog{width:min(760px,100%);height:min(800px,100%);display:flex;flex-direction:column;overflow:hidden}
+.bt-project-dialog .bt-dialog-body{overflow:auto;min-height:0;flex:1}
+.bt-project-dialog .bt-dialog-header,.bt-project-dialog .bt-dialog-footer{flex:none}
+.bt-project-form{display:grid;gap:18px;min-width:0}
+.bt-project-form fieldset{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;display:grid;gap:12px;margin:0}
+.bt-project-form legend{padding:0 6px;font-size:var(--bt-text-sm);font-weight:600}
+.bt-project-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+.bt-project-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bt-project-line .bt-field{flex:1;min-width:160px}
+.bt-project-check{display:flex;align-items:center;gap:8px;font-size:var(--bt-text-sm);line-height:1.6}
+.bt-project-check input{accent-color:var(--bt-accent);width:16px;height:16px;flex:none}
+.bt-project-form .bt-hint{margin:0;line-height:1.8;overflow-wrap:anywhere}
+.bt-project-form :user-invalid{border-color:var(--bt-danger,#b42318)}
+@container(max-width:540px){.bt-project-fields{grid-template-columns:1fr}.bt-project-form fieldset{padding:10px}}
+@media(pointer:coarse){.bt-project-form input:not([type=checkbox]),.bt-project-form select,.bt-project-form button{min-height:48px}}
 .bt-dialog-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--bt-line)}
 .bt-form-error{background:color-mix(in srgb,#b65b4c 9%,var(--bt-bg));border-radius:7px;padding:10px 12px;font-size:var(--bt-text-xs);color:var(--bt-fg);line-height:1.8}
 .bt-room-member{display:flex;align-items:center;gap:10px;padding:9px 0}
@@ -202,6 +217,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       copy: ['M9 9h11v11H9z', 'M15 5V3H3v12h2'],
       search: ['M20 20l-5-5', 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14'],
       folder: ['M3 6h6l2 2h10v12H3z'],
+      branch: ['M6 6v12', 'M6 9c0 4 12 1 12 6v3', 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6', 'M6 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4', 'M18 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],
       clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'M12 7v5l3 2'],
       check: ['m5 12 4 4L19 6'],
       warning: ['m12 3 10 18H2z', 'M12 9v4', 'M12 16h.01'],
@@ -350,10 +366,10 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       return task.from.userId === userId ? task.fromVisibility ?? 'active' : task.toVisibility ?? 'active'
     }
 
-    function Dialog({ title, description, children, footer, close }) {
+    function Dialog({ title, description, children, footer, close, wide = false }) {
       const ref = useRef(null)
       const onKeyDown = useFocusTrap(ref, true, close)
-      return h('div', { className: 'bt-dialog-cover', onMouseDown: event => { if (event.target === event.currentTarget) close() } }, h('section', { ref, onKeyDown, className: 'bt-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': title }, [
+      return h('div', { className: 'bt-dialog-cover', onMouseDown: event => { if (event.target === event.currentTarget) close() } }, h('section', { ref, onKeyDown, className: 'bt-dialog' + (wide ? ' bt-project-dialog' : ''), role: 'dialog', 'aria-modal': true, 'aria-label': title }, [
         h('header', { key: 'h', className: 'bt-dialog-header' }, [h('div', { key: 't' }, [h('h2', { key: 'title' }, title), description ? h('p', { key: 'd' }, description) : null]), h(IconButton, { key: 'x', label: '关闭对话框', icon: 'close', onClick: close })]),
         h('div', { key: 'b', className: 'bt-dialog-body' }, children),
         h('footer', { key: 'f', className: 'bt-dialog-footer' }, footer),
@@ -498,6 +514,133 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         h(Button, { key: 'add', icon: 'plus', disabled: busy || rows.length >= 20, onClick: () => setRows(current => [...current, { key: '', label: '', cwd: '' }]) }, '添加环境'),
         error ? h('div', { key: 'error', className: 'bt-form-error', role: 'alert' }, error) : null,
       ])
+    }
+
+    function ProjectField({ label, hint, children }) {
+      const id = useId()
+      return h('div', { className: 'bt-field' }, [
+        h('label', { key: 'label', htmlFor: id }, label),
+        React.cloneElement(children, { key: 'control', id, name: id, ...(hint ? { 'aria-describedby': id + '-hint' } : {}) }),
+        hint ? h('small', { key: 'hint', id: id + '-hint' }, hint) : null,
+      ])
+    }
+
+    function RepositoryFields({ repository, index, environments, busy, change, remove }) {
+      const [inspection, setInspection] = useState(null)
+      const [reading, setReading] = useState(false)
+      const [error, setError] = useState('')
+      const mounted = useRef(true)
+      useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+      const updatePath = path => {
+        setInspection(null)
+        setError('')
+        change({ ...repository, path, remote: '', baseRef: '', targetRef: '' })
+      }
+      const inspect = async () => {
+        setReading(true)
+        setError('')
+        try {
+          const result = await call({ action: 'projects.inspect', path: repository.path.trim() })
+          if (!mounted.current) return
+          setInspection(result)
+          change({ ...repository, path: result.path, remote: result.remotes.includes(repository.remote) ? repository.remote : result.remotes.includes('origin') ? 'origin' : result.remotes.length === 1 ? result.remotes[0] : '' })
+        } catch (failure) { if (mounted.current) { setInspection(null); setError(failure.message) } }
+        finally { if (mounted.current) setReading(false) }
+      }
+      const refs = inspection?.path === repository.path ? inspection.refs : []
+      const baselines = refs.filter(ref => ref.startsWith('refs/heads/') || ref.startsWith('refs/tags/') || ref.startsWith('refs/remotes/' + repository.remote + '/'))
+      const targets = [...new Set(refs.filter(ref => ref.startsWith('refs/heads/')).concat(refs.filter(ref => ref.startsWith('refs/remotes/' + repository.remote + '/')).map(ref => 'refs/heads/' + ref.slice(('refs/remotes/' + repository.remote + '/').length))))]
+      const select = (field, options, placeholder) => h('select', { value: repository[field], required: true, onChange: event => change({ ...repository, ...(field === 'remote' ? { baseRef: '', targetRef: '' } : {}), [field]: event.target.value }) }, [
+        h('option', { key: 'empty', value: '' }, placeholder),
+        ...(repository[field] && !options.includes(repository[field]) ? [h('option', { key: 'current', value: repository[field] }, repository[field] + '（当前配置）')] : []),
+        ...options.map(value => h('option', { key: value, value }, value.replace(/^refs\/(heads|remotes|tags)\//, ''))),
+      ])
+      return h('fieldset', { disabled: busy || reading }, [
+        h('legend', { key: 'legend' }, '仓库 ' + (index + 1)),
+        h('div', { key: 'key', className: 'bt-project-fields' }, [
+          h(ProjectField, { key: 'key', label: '仓库标识', hint: '字母、数字、下划线或连字符。' }, h('input', { value: repository.key, required: true, pattern: '[A-Za-z0-9_-]{1,64}', maxLength: 64, autoCapitalize: 'none', spellCheck: false, onChange: event => change({ ...repository, key: event.target.value }) })),
+          h(ProjectField, { key: 'environment', label: '从已有工作目录选择' }, h('select', { value: environments.find(entry => entry.cwd === repository.path)?.key ?? '', onChange: event => { const environment = environments.find(entry => entry.key === event.target.value); if (environment) updatePath(environment.cwd) } }, [h('option', { key: 'custom', value: '' }, '选择已有目录，或在下方填写'), ...environments.map(entry => h('option', { key: entry.key, value: entry.key }, entry.label ?? entry.key))])),
+        ]),
+        h(ProjectField, { key: 'path', label: '本机 Git 仓库目录' }, h('input', { value: repository.path, required: true, spellCheck: false, autoCapitalize: 'none', onChange: event => updatePath(event.target.value) })),
+        h('div', { key: 'actions', className: 'bt-project-line' }, [
+          h(Button, { key: 'browse', icon: 'folder', onClick: async () => { try { const path = await pickDirectory(); if (path) updatePath(path) } catch (failure) { setError(failure.message) } } }, '选择仓库目录'),
+          h(Button, { key: 'inspect', icon: 'refresh', busy: reading, onClick: inspect }, '读取分支'),
+          h(Button, { key: 'remove', onClick: remove }, '移除仓库'),
+        ]),
+        h(ProjectField, { key: 'remote', label: '远端', hint: '读取本机已有引用，不会执行 fetch 或切换分支。' }, select('remote', inspection?.remotes ?? [], '请先读取分支')),
+        h('div', { key: 'branches', className: 'bt-project-fields' }, [
+          h(ProjectField, { key: 'base', label: '开发基准分支', hint: '每个新任务从该分支固定提交并创建独立工作区。' }, select('baseRef', baselines, '请选择基准分支')),
+          h(ProjectField, { key: 'target', label: '交付目标分支', hint: '用于审查交付，不会自动推送或合并。' }, select('targetRef', targets, '请选择交付目标')),
+        ]),
+        h('label', { key: 'writable', className: 'bt-project-check' }, [h('input', { key: 'input', name: 'writable-' + repository._id, type: 'checkbox', checked: repository.writable, onChange: event => change({ ...repository, writable: event.target.checked }) }), '允许 Agent 修改此任务工作区中的仓库']),
+        error ? h('div', { key: 'error', role: 'alert', className: 'bt-form-error' }, error) : null,
+      ])
+    }
+
+    function ProjectDialog({ environments, close, onSaved }) {
+      const formId = useId()
+      const [configuration, setConfiguration] = useState({ version: 1, workspaceRoot: '', projects: [] })
+      const [enabled, setEnabled] = useState(false)
+      const [credentialReady, setCredentialReady] = useState(false)
+      const [loading, setLoading] = useState(true)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const errorRef = useRef(null)
+      useEffect(() => { if (error) errorRef.current?.focus() }, [error])
+      useEffect(() => {
+        let active = true
+        call({ action: 'projects.list' }).then(result => {
+          if (!active) return
+          setConfiguration({ ...result.configuration, projects: result.configuration.projects.map(project => ({ ...project, _id: crypto.randomUUID(), repositories: project.repositories.map(repository => ({ ...repository, _id: crypto.randomUUID() })) })) })
+          setEnabled(result.enabled === true)
+          setCredentialReady(result.credentialReady)
+        }).catch(failure => { if (active) setError(failure.message) }).finally(() => { if (active) setLoading(false) })
+        return () => { active = false }
+      }, [])
+      const changeProject = (id, update) => setConfiguration(current => ({ ...current, projects: current.projects.map(project => project._id === id ? update(project) : project) }))
+      const newRepository = () => ({ _id: crypto.randomUUID(), key: '', path: '', remote: '', baseRef: '', targetRef: '', writable: true })
+      const save = async event => {
+        event.preventDefault()
+        if (busy || loading) return
+        setBusy(true)
+        setError('')
+        try {
+          const clean = { version: 1, workspaceRoot: configuration.workspaceRoot.trim(), projects: configuration.projects.map(project => ({ key: project.key.trim(), repositories: project.repositories.map(({ key, path, remote, baseRef, targetRef, writable }) => ({ key: key.trim(), path: path.trim(), remote, baseRef, targetRef, writable })), materials: { reader: 'meegle', ...(project.materials.profile?.trim() ? { profile: project.materials.profile.trim() } : {}), linkedTools: project.materials.linkedTools.map(tool => tool.trim()).filter(Boolean) } })) }
+          const result = await call({ action: 'projects.save', configuration: clean, enabled })
+          onSaved(result)
+        } catch (failure) { setError(failure.message) }
+        finally { setBusy(false) }
+      }
+      return h(Dialog, {
+        title: '自动接单配置', wide: true, close: () => { if (!busy) close() },
+        description: '项目默认值只需配置一次。保存后重载 Baton 生效，已有任务继续使用原会话与固定基线。',
+        footer: [h(Button, { key: 'cancel', disabled: busy, onClick: close }, '取消'), h(Button, { key: 'save', tone: 'primary', type: 'submit', form: formId, disabled: busy || loading, busy }, '保存配置')],
+      }, h('form', { id: formId, method: 'post', action: API, onSubmit: save, className: 'bt-project-form', 'aria-label': '自动接单项目配置' }, [
+        loading ? h('p', { key: 'loading', role: 'status', className: 'bt-hint' }, '正在读取本机项目配置…') : null,
+        h('fieldset', { key: 'general', disabled: busy || loading }, [
+          h('legend', { key: 'legend' }, '本机接单设置'),
+          h('p', { key: 'registration', className: 'bt-hint', role: 'status' }, credentialReady ? '设备执行凭据已就绪，密钥不会显示或发送到配置界面。' : '设备执行凭据尚未就绪，请由管理员注册当前设备。'),
+          h('label', { key: 'enabled', className: 'bt-project-check' }, [h('input', { key: 'checkbox', type: 'checkbox', name: 'dispatchEnabled', checked: enabled, disabled: !credentialReady, onChange: event => setEnabled(event.target.checked) }), '插件重载后自动接单']),
+          h(ProjectField, { key: 'root', label: '任务工作区根目录', hint: '必须位于原仓库之外，任务分支与 worktree 会保留在这里供审查。' }, h('input', { required: true, value: configuration.workspaceRoot, autoCapitalize: 'none', spellCheck: false, onChange: event => setConfiguration(current => ({ ...current, workspaceRoot: event.target.value })) })),
+          h(Button, { key: 'browse', icon: 'folder', onClick: async () => { try { const path = await pickDirectory(); if (path) setConfiguration(current => ({ ...current, workspaceRoot: path })) } catch (failure) { setError(failure.message) } } }, '选择任务工作区'),
+        ]),
+        ...configuration.projects.map((project, index) => h('fieldset', { key: project._id, disabled: busy || loading }, [
+          h('legend', { key: 'legend' }, '项目 ' + (index + 1)),
+          h(ProjectField, { key: 'key', label: '项目标识', hint: '与服务端授权的项目 key 一致。群和发起人授权由管理员管理。' }, h('input', { required: true, pattern: '[A-Za-z0-9_-]{1,64}', maxLength: 64, autoCapitalize: 'none', spellCheck: false, value: project.key, onChange: event => changeProject(project._id, current => ({ ...current, key: event.target.value })) })),
+          ...project.repositories.map((repository, position) => h(RepositoryFields, { key: repository._id, repository, index: position, environments, busy, change: next => changeProject(project._id, current => ({ ...current, repositories: current.repositories.map(entry => entry._id === repository._id ? next : entry) })), remove: () => changeProject(project._id, current => ({ ...current, repositories: current.repositories.filter(entry => entry._id !== repository._id) })) })),
+          h(Button, { key: 'add', icon: 'plus', disabled: project.repositories.length >= 20, onClick: () => changeProject(project._id, current => ({ ...current, repositories: [...current.repositories, newRepository()] })) }, '添加仓库'),
+          h('details', { key: 'materials' }, [h('summary', { key: 'summary', className: 'bt-hint' }, '材料读取设置'),
+            h('div', { key: 'fields', className: 'bt-project-fields' }, [
+              h(ProjectField, { key: 'profile', label: 'Meegle profile（可选）' }, h('input', { value: project.materials.profile ?? '', autoCapitalize: 'none', spellCheck: false, onChange: event => changeProject(project._id, current => ({ ...current, materials: { ...current.materials, profile: event.target.value } })) })),
+              h(ProjectField, { key: 'tools', label: 'PRD / 设计稿读取工具（可选）', hint: '填写 Agent 可用的工具名，用英文逗号分隔。' }, h('input', { value: project.materials.linkedTools.join(','), autoCapitalize: 'none', spellCheck: false, onChange: event => changeProject(project._id, current => ({ ...current, materials: { ...current.materials, linkedTools: event.target.value.split(',') } })) })),
+            ]),
+          ]),
+          h(Button, { key: 'remove', onClick: () => setConfiguration(current => ({ ...current, projects: current.projects.filter(entry => entry._id !== project._id) })) }, '移除项目'),
+        ])),
+        configuration.projects.length === 0 && !loading ? h('p', { key: 'empty', className: 'bt-hint' }, '还没有项目。添加项目后，选择仓库并明确开发基准与交付目标。') : null,
+        h(Button, { key: 'add', icon: 'plus', disabled: busy || loading || configuration.projects.length >= 20, onClick: () => setConfiguration(current => ({ ...current, projects: [...current.projects, { _id: crypto.randomUUID(), key: '', repositories: [newRepository()], materials: { reader: 'meegle', linkedTools: [] } }] })) }, '添加项目'),
+        error ? h('div', { key: 'error', ref: errorRef, tabIndex: -1, role: 'alert', className: 'bt-form-error' }, error) : null,
+      ]))
     }
 
     function Panel({ embedded = false } = {}) {
@@ -778,6 +921,9 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const renderModal = () => {
         if (!modal) return null
         const cancel = h(Button, { key: 'cancel', disabled: !!busy, onClick: modalClose }, '取消')
+        if (modal.kind === 'projects') {
+          return h(ProjectDialog, { environments: data?.environments ?? [], close: modalClose, onSaved: async () => { setModal(null); setNotice({ tone: 'success', message: '项目配置已保存在本机。请重载 Baton 插件以应用接单设置。' }); await refresh() } })
+        }
         if (modal.kind === 'environments') {
           return h(EnvironmentDialog, {
             initial: data?.environments ?? [],
@@ -854,7 +1000,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       }
 
       const shell = h('section', { ref, onKeyDown, className: 'bt-shell' + (embedded ? ' bt-embedded' : ''), role: embedded ? undefined : 'dialog', 'aria-modal': embedded ? undefined : true, 'aria-label': 'Baton 接力', style: { position: 'relative' } }, [
-        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
+        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'projects', label: '自动接单配置', icon: 'branch', onClick: () => setModal({ kind: 'projects' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
         h('div', { key: 'body', className: 'bt-body' }, [
           h('aside', { key: 'sidebar', className: 'bt-sidebar' + (sidebarCollapsed ? ' collapsed' : ''), 'aria-label': '协作房间' }, [
             h('div', { key: 'caption', className: 'bt-nav-heading' }, [h('span', { key: 'text', className: 'bt-nav-caption' }, 'WORKSPACE'), h(IconButton, { key: 'toggle', label: sidebarCollapsed ? '展开接力导航' : '收起接力导航', icon: 'chevron', 'aria-expanded': !sidebarCollapsed, style: { transform: sidebarCollapsed ? 'rotate(180deg)' : undefined }, onClick: () => setSidebarCollapsed(value => !value) })]),
