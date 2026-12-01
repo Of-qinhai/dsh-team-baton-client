@@ -110,6 +110,22 @@ try {
     await dialog.getByRole('button', { name: '保存配置', exact: true }).scrollIntoViewIfNeeded()
     if (process.env.BATON_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.BATON_SCREENSHOT_DIR, 'project-settings-narrow-dark.png'), fullPage: true })
   }, { viewport: { width: 480, height: 900 } })
+
+  await check('disable-only bypasses invalid draft fields and preserves saved repositories', async (page, dialog) => {
+    const project = await addProject(dialog)
+    await configureRepository(project, 1, 'frontend', 'web')
+    await dialog.getByLabel('插件重载后自动接单', { exact: true }).check()
+    await dialog.getByRole('button', { name: '保存配置', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+    const before = await (await page.request.get(base + '/__preview/state')).json()
+    await page.getByRole('button', { name: '自动接单配置', exact: true }).click()
+    await dialog.getByLabel('本机 Git 仓库目录', { exact: true }).fill('/unavailable/volume')
+    await dialog.getByRole('button', { name: '仅关闭接单', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+    const after = await (await page.request.get(base + '/__preview/state')).json()
+    assert.equal(after.projectSettings.enabled, false)
+    assert.deepEqual(after.projectSettings.configuration, before.projectSettings.configuration)
+  })
 } finally { await browser.close() }
 
 if (failures.length) throw new Error(failures.length + ' project settings regression(s) failed')

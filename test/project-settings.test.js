@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -136,4 +136,16 @@ test('managed directories through symlink ancestors cannot enter a source reposi
   const result = await panel({ action: 'projects.save', configuration, enabled: false })
   assert.equal(result.ok, false)
   assert.match(result.error, /原仓库之外/)
+}))
+
+test('dispatch can be disabled without validating unavailable repositories or changing project defaults', () => fixture(async ({ panel, configuration, base, source, directory }) => {
+  assert.equal((await panel({ action: 'projects.save', configuration, enabled: true })).ok, true)
+  const before = await readFile(join(base, 'projects.json'), 'utf8')
+  await rename(source, join(directory, 'moved-source'))
+  const result = await panel({ action: 'projects.disable' })
+  assert.equal(result.ok, true)
+  assert.equal(result.enabled, false)
+  assert.equal(result.reloadRequired, true)
+  assert.equal(await readFile(join(base, 'projects.json'), 'utf8'), before)
+  assert.equal(JSON.parse(await readFile(join(base, 'settings.json'), 'utf8')).dispatchEnabled, false)
 }))

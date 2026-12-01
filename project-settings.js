@@ -60,6 +60,17 @@ export function createProjectSettings({ base, projectsFile = join(base, 'project
       }
     },
     inspect: inspectRepository,
+    disable() {
+      const operation = saving.then(async () => {
+        const path = join(base, 'settings.json')
+        const settings = await optional(path) ?? {}
+        await writePrivateJson(path, { ...settings, dispatchEnabled: false })
+        reloadRequired = true
+        return { enabled: false, disabledOnly: true, reloadRequired }
+      })
+      saving = operation.catch(() => {})
+      return operation
+    },
     save(body) {
       const operation = saving.then(async () => {
         if (typeof body.enabled !== 'boolean') throw new Error('请选择是否在插件重载后启用自动接单。')

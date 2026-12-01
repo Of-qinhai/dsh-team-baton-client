@@ -47,6 +47,11 @@ work before reloading the plugin. Saved projects/settings use private 0600 files
 and preserve unrelated settings. You do not need to edit JSON for ordinary
 repository or branch configuration.
 
+Use **仅关闭接单** to persist a disabled state independently of project validation.
+It preserves the saved project configuration and ignores unsaved form edits, so
+an unavailable repository or unmounted volume cannot prevent disabling dispatch.
+The disabled state also takes effect after plugin reload.
+
 ### Command-line configuration
 
 First run `baton-setup` for the server URL, shared secret and display name. Create

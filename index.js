@@ -410,6 +410,9 @@ export async function apply(ctx, config) {
         if (action === 'projects.save') {
           try { return json({ ok: true, ...await projectSettings.save(body) }) } catch (error) { return json({ ok: false, error: error.message }, 400) }
         }
+        if (action === 'projects.disable') {
+          try { return json({ ok: true, ...await projectSettings.disable() }) } catch { return json({ ok: false, error: '无法保存关闭设置，请检查本机 settings.json 的格式与权限。' }, 400) }
+        }
         if (action === 'session') {
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
           if (!sessionId) return json({ ok: false, error: 'sessionId is required' }, 400)

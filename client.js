@@ -178,6 +178,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 .bt-dialog.bt-project-dialog{width:min(760px,100%);height:min(800px,100%);display:flex;flex-direction:column;overflow:hidden}
 .bt-project-dialog .bt-dialog-body{overflow:auto;min-height:0;flex:1}
 .bt-project-dialog .bt-dialog-header,.bt-project-dialog .bt-dialog-footer{flex:none}
+.bt-project-dialog .bt-dialog-footer{flex-wrap:wrap}
 .bt-project-form{display:grid;gap:18px;min-width:0}
 .bt-project-form fieldset{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;display:grid;gap:12px;margin:0}
 .bt-project-form legend{padding:0 6px;font-size:var(--bt-text-sm);font-weight:600}
@@ -611,10 +612,17 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         } catch (failure) { setError(failure.message) }
         finally { setBusy(false) }
       }
+      const disable = async () => {
+        setBusy(true)
+        setError('')
+        try { onSaved(await call({ action: 'projects.disable' })) }
+        catch (failure) { setError(failure.message) }
+        finally { setBusy(false) }
+      }
       return h(Dialog, {
         title: '自动接单配置', wide: true, close: () => { if (!busy) close() },
         description: '项目默认值只需配置一次。保存后重载 Baton 生效，已有任务继续使用原会话与固定基线。',
-        footer: [h(Button, { key: 'cancel', disabled: busy, onClick: close }, '取消'), h(Button, { key: 'save', tone: 'primary', type: 'submit', form: formId, disabled: busy || loading, busy }, '保存配置')],
+        footer: [h(Button, { key: 'disable', disabled: busy || loading, onClick: disable }, '仅关闭接单'), h(Button, { key: 'cancel', disabled: busy, onClick: close }, '取消'), h(Button, { key: 'save', tone: 'primary', type: 'submit', form: formId, disabled: busy || loading, busy }, '保存配置')],
       }, h('form', { id: formId, method: 'post', action: API, onSubmit: save, className: 'bt-project-form', 'aria-label': '自动接单项目配置' }, [
         loading ? h('p', { key: 'loading', role: 'status', className: 'bt-hint' }, '正在读取本机项目配置…') : null,
         h('fieldset', { key: 'general', disabled: busy || loading }, [
@@ -922,7 +930,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         if (!modal) return null
         const cancel = h(Button, { key: 'cancel', disabled: !!busy, onClick: modalClose }, '取消')
         if (modal.kind === 'projects') {
-          return h(ProjectDialog, { environments: data?.environments ?? [], close: modalClose, onSaved: async () => { setModal(null); setNotice({ tone: 'success', message: '项目配置已保存在本机。请重载 Baton 插件以应用接单设置。' }); await refresh() } })
+          return h(ProjectDialog, { environments: data?.environments ?? [], close: modalClose, onSaved: async result => { setModal(null); setNotice({ tone: 'success', message: result.disabledOnly ? '已保存关闭接单设置，原项目配置保留。请重载 Baton 插件生效。' : '项目配置已保存在本机。请重载 Baton 插件以应用接单设置。' }); await refresh() } })
         }
         if (modal.kind === 'environments') {
           return h(EnvironmentDialog, {

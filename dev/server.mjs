@@ -90,6 +90,11 @@ const server = createServer(async (request, response) => {
       state.projectSettings = { enabled: body.enabled, configuration: body.configuration, credentialReady: true, reloadRequired: true }
       return send(response, { ok: true, ...state.projectSettings })
     }
+    if (body.action === 'projects.disable') {
+      state.projectSettings.enabled = false
+      state.projectSettings.reloadRequired = true
+      return send(response, { ok: true, enabled: false, disabledOnly: true, reloadRequired: true })
+    }
     if (body.action === 'environments.save') {
       const next = Array.isArray(body.environments) ? body.environments.map(entry => ({ key: entry.key, label: entry.label, cwd: entry.cwd })) : []
       state.environments = next
