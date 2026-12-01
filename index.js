@@ -11,6 +11,8 @@ import { isAbsolute, join } from 'node:path'
 
 import { BatonConnection, readSecret, validateServerUrl } from './connection.js'
 import { BatonStartError, LocalState, PHASE, createStarter } from './session.js'
+import { acquireDispatchLock, createDshAdapter, DispatchWorker, JobStore } from './jobs.js'
+import { loadProjects } from './projects.js'
 
 export const name = 'baton'
 export const inject = ['tools', 'sessionController', 'workspaceRegistry', 'connection']
@@ -70,6 +72,8 @@ function normalizeConfig(config) {
     secretFile: config?.secretFile,
     displayName,
     environments,
+    dispatchEnabled: config?.dispatchEnabled === true,
+    projectsFile: config?.projectsFile,
   }
 }
 
@@ -93,6 +97,8 @@ async function loadSettings(base) {
     return {
       ...(typeof parsed.displayName === 'string' && parsed.displayName.trim() ? { displayName: parsed.displayName.trim() } : {}),
       ...(typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim() ? { serverUrl: parsed.serverUrl.trim() } : {}),
+      ...(typeof parsed.dispatchEnabled === 'boolean' ? { dispatchEnabled: parsed.dispatchEnabled } : {}),
+      ...(typeof parsed.projectsFile === 'string' ? { projectsFile: parsed.projectsFile } : {}),
     }
   } catch (error) {
     if (error?.code === 'ENOENT') return {}
@@ -128,6 +134,9 @@ export async function apply(ctx, config) {
   let snapshot = { rooms: [], tasks: [] }
   let status = { state: cfg.serverUrl ? 'idle' : 'unconfigured' }
   let connection
+  let dispatchWorker
+  let releaseDispatchLock
+  let dispatchStatus = { enabled: cfg.dispatchEnabled, state: cfg.dispatchEnabled ? 'initializing' : 'disabled' }
   let disposed = false
   let preparingSend = Promise.resolve()
   let savingEnvironments = Promise.resolve()
@@ -247,6 +256,7 @@ export async function apply(ctx, config) {
       rooms: snapshot.rooms, tasks: snapshot.tasks, local: localRecords(),
       outbox: Object.values(state.data.sends).filter(item => item.status === 'unconfirmed' && item.expiresAt > Date.now() && !snapshot.tasks.some(task => task.taskId === item.taskId)),
       environments,
+      dispatch: dispatchStatus,
     }
   }
 
@@ -274,14 +284,39 @@ export async function apply(ctx, config) {
         }
         return preparingSend
       },
-      onStatus: (next) => { status = next },
+      onStatus: (next) => { status = next; if (next.state === 'online') dispatchWorker?.tick() },
     })
+    if (cfg.dispatchEnabled) {
+      try {
+        const configuration = await loadProjects(cfg.projectsFile ?? join(base, 'projects.json'))
+        releaseDispatchLock = await acquireDispatchLock(base)
+        const store = new JobStore(join(base, 'jobs.json'))
+        await store.load()
+        if (disposed) { await releaseDispatchLock(); releaseDispatchLock = undefined; return }
+        dispatchWorker = new DispatchWorker({
+          connection, store, configuration, adapter: createDshAdapter(ctx),
+          onError: () => { dispatchStatus = { enabled: true, state: 'attention' } },
+        })
+        dispatchStatus = { enabled: true, state: 'ready' }
+        dispatchWorker.start()
+      } catch {
+        dispatchStatus = { enabled: true, state: 'configuration_error' }
+        await releaseDispatchLock?.()
+        releaseDispatchLock = undefined
+      }
+    }
+    if (disposed) return
     connection.start()
   }
 
   ctx.effect(() => {
     connect().catch((error) => { status = { state: 'fatal', detail: error.message } })
-    return () => { disposed = true; connection?.stop() }
+    return () => {
+      disposed = true
+      dispatchWorker?.stop()
+      connection?.stop()
+      Promise.resolve(dispatchWorker?.busy).then(() => releaseDispatchLock?.()).catch(() => {})
+    }
   }, 'baton: connection')
 
   function toolError(error) {

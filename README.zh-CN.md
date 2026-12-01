@@ -128,6 +128,13 @@ npx --package @ohmynpm/dsh-baton baton-setup
 
 发送方选择环境 key，本机把它映射到自己的绝对 `cwd`；不传远端路径，也没有默认回退目录。
 
+## 本机 Agent 派发（显式启用）
+
+0.3 版本新增服务端派发工作项的本机执行器：自动准备隔离 Git worktree、读取工作项资料，
+后续回复沿用原 DSH 会话与固定基线。默认关闭，原房间手动接力及接受流程保持兼容。
+私有项目配置、一次性 `baton-projects-setup` 命令、完成报告与重启恢复操作见
+[DISPATCH.md](DISPATCH.md)。
+
 ## Agent 工具
 
 只注册三个工具：`team_rooms`、`team_task_send`、`team_tasks`。
@@ -141,14 +148,14 @@ npx --package @ohmynpm/dsh-baton baton-setup
 - **Git 地址或本地目录安装**：没有默认 registry 来源，所以会显示“无法检查更新”；
   需要重新安装最新提交或 Release 包。
 
-当前包仍是 `private: true`，没有发布到 npm，所以 Git/本地安装不能自动检查。
-启用自动检查需要把 `private` 改为 `false`、选择可访问的包名/registry，并在每次发布递增版本号。
+公开包名为 `@ohmynpm/dsh-baton`。Tag 发布流程通过测试后使用 npm Trusted Publishing，
+发布前会把安装 patch 替换为安全示例。
 
 ## 开发
 
 ```sh
 npm ci
-npm test          # 51 个单元测试
+npm test          # Host、连接、派发、Git 隔离和配置回归
 npm run preview   # http://127.0.0.1:4371，内存示例数据
 ```
 

@@ -30,12 +30,14 @@ function charLength(value) {
   return Array.from(value).length
 }
 
-async function existingServer() {
+async function existingSettings() {
   try {
     const parsed = JSON.parse(await readFile(settingsFile, 'utf8'))
-    return typeof parsed?.serverUrl === 'string' ? parsed.serverUrl : ''
-  } catch {
-    return ''
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid settings file')
+    return parsed
+  } catch (error) {
+    if (error.code === 'ENOENT') return {}
+    throw error
   }
 }
 
@@ -116,7 +118,8 @@ async function main() {
   console.log(`密钥文件：${secretFile}`)
   console.log('')
 
-  const serverDefault = await existingServer()
+  const previousSettings = await existingSettings()
+  const serverDefault = typeof previousSettings.serverUrl === 'string' ? previousSettings.serverUrl : ''
   const hasSecret = await existingSecret()
   const rl = createInterface({ input: process.stdin, output: process.stdout })
 
@@ -148,7 +151,7 @@ async function main() {
     try { await chmod(secretFile, 0o600) } catch {}
 
     await mkdir(base, { recursive: true })
-    const settings = { displayName }
+    const settings = { ...previousSettings, displayName }
     if (serverUrl) settings.serverUrl = serverUrl
     await writeFile(settingsFile, `${JSON.stringify(settings)}\n`, { mode: 0o600 })
     try { await chmod(base, 0o700) } catch {}

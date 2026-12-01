@@ -19,12 +19,14 @@ async function fixture(run, options = {}) {
   const cwd = await realpath(project)
   const task = { taskId: randomUUID(), room: 'ABCD23', env: 'frontend', title: 'Review task', status: 'pending', from: { userId: randomUUID(), displayName: 'Teammate' }, to: {}, expiresAt: Date.now() + 86_400_000 }
   const calls = { creates: 0, prompts: 0, promptTexts: [], responds: 0, sends: [], directories: [], mutations: [], syncs: 0, environments: [] }
+  calls.dispatch = []
   const saved = {}
   const disposers = []
   let client
   let route
   const tools = new Map()
-  for (const method of ['start', 'stop', 'sync', 'taskGet', 'taskRespond', 'taskSend', 'taskArchive', 'taskRestore', 'taskDelete', 'setEnvironments']) saved[method] = BatonConnection.prototype[method]
+  for (const method of ['start', 'stop', 'sync', 'taskGet', 'taskRespond', 'taskSend', 'taskArchive', 'taskRestore', 'taskDelete', 'setEnvironments', 'request']) saved[method] = BatonConnection.prototype[method]
+  BatonConnection.prototype.request = async function (type, data) { calls.dispatch.push({ type, data }); return { job: null } }
   BatonConnection.prototype.start = function () {
     client = this
     this.authenticated = true
@@ -74,9 +76,10 @@ async function fixture(run, options = {}) {
       async prompt(request) { calls.prompts++; calls.promptTexts.push(request.content[0].text); return { accepted: true } },
     },
   }
-  const config = { serverUrl: 'ws://127.0.0.1:8080/ws', secretEnv: 'BATON_HOST_TEST_SECRET', displayName: 'Test', environments: [{ key: 'frontend', cwd: alias }] }
+  const config = { serverUrl: 'ws://127.0.0.1:8080/ws', secretEnv: 'BATON_HOST_TEST_SECRET', displayName: 'Test', environments: [{ key: 'frontend', cwd: alias }], ...options.config }
   try {
     const { apply } = await import('../index.js?fixture=' + randomUUID())
+    if (options.setup) await options.setup({ base, directory, project })
     const start = async () => { await apply(ctx, config); await new Promise(resolve => setImmediate(resolve)) }
     await start()
     const panel = async body => {
@@ -93,6 +96,28 @@ async function fixture(run, options = {}) {
     await rm(directory, { recursive: true, force: true })
   }
 }
+
+test('dispatch is disabled unless explicitly enabled and does not claim legacy tasks', () => fixture(async ({ calls, panel }) => {
+  assert.deepEqual(calls.dispatch, [])
+  assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, false)
+}))
+
+test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
+  for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'] } })
+  assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, true)
+}, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
+  await mkdir(base, { recursive: true })
+  await writeFile(join(base, 'projects.json'), JSON.stringify({ version: 1, workspaceRoot: join(directory, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }), { mode: 0o600 })
+} }))
+
+test('invalid dispatch configuration leaves manual rooms usable', () => fixture(async ({ panel, calls }) => {
+  for (let attempt = 0; attempt < 30 && (await panel({ action: 'snapshot' })).dispatch.state === 'initializing'; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
+  const snapshot = await panel({ action: 'snapshot' })
+  assert.equal(snapshot.connection.state, 'online')
+  assert.equal(snapshot.dispatch.state, 'configuration_error')
+  assert.deepEqual(calls.dispatch, [])
+}, { config: { dispatchEnabled: true } }))
 
 test('registered agent tools expose object JSON Schemas', () => fixture(async ({ tools }) => {
   for (const name of ['team_rooms', 'team_tasks']) {

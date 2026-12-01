@@ -144,6 +144,15 @@ validated and persisted locally, with only keys/labels advertised to room peers.
 Offline saves sync on reconnect; publication failures explicitly say that the
 local save succeeded but peers have not yet received the change.
 
+## Local Agent dispatch (opt in)
+
+Version 0.3 adds a separate, explicitly enabled worker for server-assigned Feishu
+work items. It prepares isolated Git worktrees, reads task materials and keeps
+follow-ups in the same DSH session. See [DISPATCH.md](DISPATCH.md) for the private
+project configuration, one-time `baton-projects-setup` command, exact wire contract,
+completion report and restart recovery. Dispatch is disabled by default; manual
+room handoffs retain their existing approval flow.
+
 ## Agent tools
 
 Only three tools are registered: `team_rooms`, `team_task_send`, and `team_tasks`.
@@ -161,10 +170,8 @@ work when the plugin is installed from an npm registry package:
   plugin manager shows "unable to check for updates"; reinstall the latest
   commit or release tarball instead.
 
-This package is currently `private: true`, so it is not published to npm and a
-Git/local install cannot auto-check. Publishing requires setting `private` to
-`false`, choosing a reachable package name/registry, and bumping the version for
-each release.
+The public package is `@ohmynpm/dsh-baton`. Tagged releases use npm Trusted
+Publishing after tests and replace the installation patch with its safe example.
 
 ## Development
 

@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { prepareWorkspace, verifyWorkspace, publicManifest } from '../workspaces.js'
+
+const execute = promisify(execFile)
+async function git(cwd, ...args) { return (await execute('git', args, { cwd })).stdout.trim() }
+async function fixture(t) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'baton-git-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const repo = join(root, 'source')
+  await mkdir(repo)
+  await git(repo, 'init', '-b', 'main')
+  await git(repo, 'config', 'user.email', 'fixture@example.test')
+  await git(repo, 'config', 'user.name', 'Fixture')
+  await writeFile(join(repo, 'tracked'), 'baseline')
+  await git(repo, 'add', 'tracked')
+  await git(repo, 'commit', '-m', 'fixture')
+  await git(repo, 'clone', '--bare', repo, join(root, 'remote.git'))
+  await git(repo, 'remote', 'add', 'origin', join(root, 'remote.git'))
+  await writeFile(join(repo, 'tracked'), 'dirty user work')
+  await writeFile(join(repo, 'untracked'), 'keep me')
+  const project = { key: 'example', repositories: ['app', 'reference'].map(key => ({ key, path: repo, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: key === 'app' })) }
+  return { root, repo, project, workspaceRoot: join(root, 'managed') }
+}
+
+test('multi-repo worktrees use fetched immutable baselines and preserve dirty main checkout', async t => {
+  const setup = await fixture(t)
+  const before = await git(setup.repo, 'status', '--porcelain')
+  const manifest = await prepareWorkspace({ ...setup, jobId: 'job-1' })
+  assert.equal(manifest.repositories.length, 2)
+  for (const entry of manifest.repositories) {
+    assert.equal(await readFile(join(entry.path, 'tracked'), 'utf8'), 'baseline')
+    assert.equal(await git(entry.path, 'rev-parse', 'HEAD'), entry.sha)
+    assert.equal(await git(entry.path, 'branch', '--show-current'), entry.branch)
+    assert.equal(entry.path.startsWith(`${manifest.root}/`), true)
+  }
+  assert.equal(await git(setup.repo, 'status', '--porcelain'), before)
+  assert.equal(await git(setup.repo, 'branch', '--show-current'), 'main')
+  await verifyWorkspace(manifest)
+  const outward = JSON.stringify(publicManifest(manifest))
+  assert.equal(outward.includes(setup.root), false)
+  assert.equal(outward.includes('sessionId'), false)
+  assert.match(outward, /refs\/remotes\/origin\/main/)
+  await assert.rejects(prepareWorkspace({ ...setup, jobId: 'job-1' }), /existing|review/i)
+})
+
+test('invalid repository root, refs and traversal job IDs fail without mutating checkout', async t => {
+  const setup = await fixture(t)
+  await assert.rejects(prepareWorkspace({ ...setup, jobId: '../escape' }), /job/)
+  await mkdir(join(setup.repo, 'nested'))
+  for (const patch of [{ path: join(setup.repo, 'nested') }, { baseRef: 'HEAD~1' }, { baseRef: 'refs/heads/missing' }, { remote: '--upload-pack=evil' }]) {
+    const project = { ...setup.project, repositories: [{ ...setup.project.repositories[0], ...patch }] }
+    await assert.rejects(prepareWorkspace({ ...setup, project, jobId: `job-${Math.random().toString(36).slice(2)}` }))
+  }
+  assert.equal(await readFile(join(setup.repo, 'tracked'), 'utf8'), 'dirty user work')
+})
+
+test('followup verification rejects replaced or switched worktrees', async t => {
+  const setup = await fixture(t)
+  const manifest = await prepareWorkspace({ ...setup, jobId: 'job-2' })
+  await git(manifest.repositories[0].path, 'switch', '--detach')
+  await assert.rejects(verifyWorkspace(manifest), /worktree|branch/i)
+})

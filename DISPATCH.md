@@ -1,0 +1,179 @@
+# Local Agent dispatch
+
+Dispatch is an explicit per-installation opt-in. The server must independently
+allow the installation's existing identity for the same project key, work-item
+URL prefix, source chat and sender. There is no default project or baseline.
+Manual room handoffs and their approval flow continue to work when dispatch is
+disabled or its project configuration is invalid.
+
+## Configure once
+
+First run `baton-setup` for the server URL, shared secret and display name. Create
+a JSON draft using **your actual values** for the placeholders below; the example
+does not identify a real project or choose its baseline for you.
+
+```json
+{
+  "version": 1,
+  "workspaceRoot": "/absolute/path/outside/all/source/repositories/baton-workspaces",
+  "projects": [
+    {
+      "key": "YOUR_SERVER_PROJECT_KEY",
+      "repositories": [
+        {
+          "key": "app",
+          "path": "/absolute/path/to/existing/git/root",
+          "remote": "origin",
+          "baseRef": "refs/remotes/origin/YOUR_BASE_BRANCH",
+          "targetRef": "refs/heads/YOUR_TARGET_BRANCH",
+          "writable": true
+        },
+        {
+          "key": "reference",
+          "path": "/absolute/path/to/reference/git/root",
+          "remote": "origin",
+          "baseRef": "refs/remotes/origin/YOUR_REFERENCE_BRANCH",
+          "targetRef": "refs/heads/YOUR_REFERENCE_BRANCH",
+          "writable": false
+        }
+      ],
+      "materials": {
+        "reader": "meegle",
+        "profile": "YOUR_EXPLICIT_MEEGLE_PROFILE",
+        "linkedTools": ["YOUR_AVAILABLE_PRD_READER", "YOUR_AVAILABLE_DESIGN_READER"]
+      }
+    }
+  ]
+}
+```
+
+Remove the second repository if it is unnecessary. `profile` may be omitted to
+use the default Meegle profile. Set `linkedTools` to the exact authorized reader
+tool names available to the dispatched DSH agent, or `[]` if there are none.
+Linked sources stay unread until a configured available tool actually reads them;
+required unread materials block delivery. The worker does not invent tool access.
+
+```sh
+baton-projects-setup /absolute/path/to/projects-draft.json
+# From a source checkout instead:
+node /absolute/path/to/dsh-baton/projects-setup.mjs /absolute/path/to/projects-draft.json
+```
+
+The helper validates the supplied configuration, writes
+`$BATON_HOME/projects.json` with mode 0600, preserves existing settings, and sets
+`dispatchEnabled: true` plus the absolute `projectsFile` in `settings.json`.
+`BATON_HOME` defaults to `~/.dsh/baton`. The helper performs no business queries,
+Git fetches or worktree creation. Restart/reload the plugin after setup.
+
+For manual setup, save the same JSON as a regular 0600 file, then add
+`dispatchEnabled: true` and optionally `projectsFile: /absolute/.../projects.json`
+to the plugin configuration. Private `settings.json` values take precedence over
+the profile patch. Missing configuration fails closed. Disable by setting
+`dispatchEnabled` to `false` in settings and restarting the plugin.
+
+Keep the Meegle CLI on the DSH host's PATH (desktop PATH may differ from your
+terminal). Log in manually with the selected profile before enabling dispatch.
+The worker never initiates interactive OAuth. It runs `url decode`, then
+`auth status --format json`, checks the authenticated host matches the URL,
+resolves the decoded `simple_name` through a unique `project search`, and reads
+`workitem get` with all fields and bounded pagination. Only HTTPS work-item detail
+URLs on `project.feishu.cn` or `meegle.com` are supported. Missing CLI/login,
+permissions, ambiguous projects, unsupported URLs or oversized/incomplete
+materials produce `awaiting_input`. No work-item mutation commands are used.
+
+## Workspace and execution
+
+Each task owns `<workspaceRoot>/<jobId>/`, containing `manifest.json` and one
+worktree per configured repository. That task root becomes the DSH workspace,
+so the agent sees every task worktree in one workspace. The worker validates
+each canonical Git root, full baseline/target refs and explicitly configured
+remote, fetches that remote without interactive prompts, resolves the baseline
+to a commit SHA, and creates a unique `baton/<job>/<repo>-<suffix>` branch using
+spawn argument arrays. A dirty original checkout is never switched, reset or
+used as the execution directory. Baselines and the public manifest are pinned
+for every subsequent input round; later fetches do not change them.
+
+There is one worker lock and one executing job per installation. All worktrees
+are retained for review. The worker never automatically pushes, merges or
+cleans up. Read-only repository flags and prompt rules are **workflow guardrails,
+not an OS sandbox**; the DSH agent still needs an appropriate tool/permission
+policy. The prompt prohibits modifying original checkouts, writing read-only
+references and reading secrets, credentials or unrelated chats.
+
+## Completion and privacy
+
+The installed DSH host adapter uses `workspaceRegistry.create`,
+`sessionController.create({workspaceId})`, attach/rename, and
+`state`/`prompt`/`wait` with mandatory AbortSignals. It uses the durable prompt
+request ID, `mode: queue`, and `wait({sessionId, afterSeq, timeoutMs:1000,
+maxMessages:50})`. Assistant output is read only from the dispatched session's
+`{type:"event",event:{type:"assistant/message",data:{message:{content}}}}`
+records, never from unrelated chats. These installed API shapes were inspected
+without reading session data or credentials.
+
+Every prompt requires a final `BATON_RESULT` JSON envelope with an unpredictable
+round token, exact round, status (`delivered`, `awaiting_input` or `failed`), a
+summary, and `sources:[{url,status:"read"|"unavailable",reason?}]`. The worker
+accepts a report only after the agent becomes idle. Silence/idle alone means
+`needs_review`. Pending tool input means `awaiting_input`. A delivered report
+with required unread/unavailable sources becomes `awaiting_input`.
+
+Only a bounded summary (at most 4096 UTF-8 bytes) and the public manifest leave
+the device through `job.update`. Known local paths/session IDs and obvious
+credential-shaped text are redacted. The public manifest contains only repository
+keys, full baseline/target refs, immutable SHAs, task branch names and writable
+flags. Raw materials, output records, local paths and session IDs stay on the
+device: checkpoints retain materials and the selected report; DSH retains its
+session history. Summary redaction is an additional guardrail, not
+a secret-detection guarantee; the agent is instructed to report no secrets.
+
+## Wire contract and recovery
+
+The existing protocol-v1 connection carries ordinary `{id,type,data}` requests
+and `{id,type:"ok",data}` responses. This worker uses:
+
+- `job.claim {projects:[key]}` → `{job:null|{id,project,text,workItemUrl,round,source},recovery?}`; **recovery is top-level**.
+- `job.update {jobId,round,eventId,status,text,manifest?}`; the first running update includes the stored public manifest, reused exactly across rounds.
+- `job.inputs {jobId}` → `{inputs:[{id,text,round}]}`.
+- `job.inputAck {jobId,inputId}` only after definite prompt acceptance is saved.
+
+The worker uses `job.list {}` to reconcile a lost terminal-update receipt when
+the server has already accepted a next-round reply and rejects the old update
+as `stale_round`. It only clears the old pending update when the same job/project/
+URL is queued at exactly the next round. Existing
+room/task request methods and transport authentication are unchanged. No worker
+IDs, default server allowlists or real project identities are manufactured.
+
+Private 0600 `jobs.json` checkpoints contain job/session/round, immutable private
+and public manifests, materials pointers, durable prompt intent/request ID,
+acceptance, pending input acknowledgement, output cursor and pending update event
+IDs. Intent is saved before session creation or prompt submission. An ambiguous
+create/prompt outcome, executing restart or unexpected recovery requires
+`needs_review`; nothing silently re-prompts. A known awaiting-input recovery in
+the same process stays waiting. A new round must be claimed normally, fetch its
+one pending input, verify the retained worktrees and reuse the original session.
+Lost input acknowledgements retry acknowledgement only. Lost update responses
+retry the same immutable event ID/payload.
+
+After an unclean process exit the stale `dispatch.lock` blocks automatic startup.
+Inspect `jobs.json` and retained DSH sessions/worktrees, ensure the old PID is no
+longer running, then remove only that lock and reload the plugin. Loading an
+unfinished checkpoint still marks it for review; removing the lock never clears
+job state. Corrupt state fails closed. There is deliberately no automated
+review-resolution or worktree cleanup command: reconcile uncertain execution
+with the server/operator before manually resolving it.
+
+## Verification and release
+
+`npm test` covers real temporary Git repositories (including dirty originals,
+multiple worktrees and baseline verification), private config/setup, protocol
+recovery, same-session follow-ups, prompt/update/ack duplication, completion
+reports and host opt-in while preserving legacy manual flows. All business
+material reads in tests use synthetic CLI responses; they do not query real
+projects or send real Feishu messages.
+
+The tag-triggered release workflow replaces `cordis.patch.yml` with the safe
+`cordis.patch.example.yml` immediately before npm Trusted Publishing. Local
+private patches must never be packed directly for release. Version 0.3.0 adds
+`jobs.js`, `workspaces.js`, `projects.js`, `projects-setup.mjs` and this guide to
+the published package; server publication/deployment is handled separately.

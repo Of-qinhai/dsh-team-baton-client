@@ -6,6 +6,8 @@
       config:
         serverUrl: ''
         secretEnv: BATON_SECRET
+        # dispatchEnabled: false
+        # projectsFile: /absolute/path/to/private/projects.json
         # secretFile defaults to ~/.config/baton/secret; use an absolute path if set.
         # displayName: Your name
         # environments:

@@ -1,6 +1,6 @@
 {
   "name": "@ohmynpm/dsh-baton",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "scripts": {
@@ -22,6 +22,9 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./jobs": "./jobs.js",
+    "./workspaces": "./workspaces.js",
+    "./projects": "./projects.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -30,9 +33,15 @@
     "client.js",
     "connection.js",
     "session.js",
+    "jobs.js",
+    "workspaces.js",
+    "projects.js",
+    "projects-setup.mjs",
+    "DISPATCH.md",
     "locale/*.json",
     "icon.svg",
     "cordis.patch.yml",
+    "cordis.patch.example.yml",
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
@@ -66,6 +75,7 @@
     "access": "public"
   },
   "bin": {
-    "baton-setup": "./setup.mjs"
+    "baton-setup": "./setup.mjs",
+    "baton-projects-setup": "./projects-setup.mjs"
   }
 }
