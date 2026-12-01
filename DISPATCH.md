@@ -36,11 +36,36 @@ session IDs, paths, prompt tokens and materials are excluded. Reading the task
 list never runs recovery, changes checkpoints or executes a task.
 
 `needs_review` pauses further automatic claiming and retains workspaces and
-sessions. The dialog does not retry, reset, delete or reconcile these jobs.
-Older checkpoints without diagnostics cannot reveal the original exception;
-upgrading does not reconstruct it or automatically resume the failed task.
-Do not delete checkpoints or locks to bypass this pause. An administrator must
-reconcile both server ownership and local execution before resuming dispatch.
+sessions. Older checkpoints without diagnostics cannot reveal the original
+exception; upgrading does not reconstruct it or automatically rerun a task.
+
+### End an old task and start fresh (0.6.0+)
+
+Requires Baton server **0.2.2+** and feishu-bro **0.2.1+**. Choose **结束并移除**
+on a job needing review. Inspect its DSH session first and stop any execution,
+queued prompts and pending tool approvals. A missing session ID does not prove
+that interrupted creation had no side effects. Confirm the checkbox, then select
+**确认结束并移除**. Known active sessions and unavailable session state block the
+operation; a session confirmed deleted does not block it.
+
+The plugin saves a private cancellation intent, asks the independently
+authenticated server to mark the original job `cancelled`, then hides its local
+list entry only after acknowledgement. The server releases active capacity and
+URL deduplication in the same transaction. Cancellation is idempotent. A lost
+reply or interrupted local save retains the intent; reconnect/restart retries
+only cancellation confirmation with the same event ID, never a business prompt.
+Other jobs needing review still pause claiming until individually resolved.
+
+Task checkpoints, repository worktrees, branches, files and DSH sessions remain
+available for audit; this action does not delete them or terminate a running
+agent. It only ends the task workflow after the operator confirms it is stopped.
+Do not delete checkpoints or locks to bypass the workflow.
+
+To start fresh, send the work-item URL in a **new Feishu message** and @ the bot.
+This creates a new job ID and independent worktrees using the current project
+configuration. Replying to the cancelled job cannot reopen it, and replaying its
+original intake message still refers to the cancelled job. Old work is not
+silently reused or rerun. Feishu receives a bounded cancellation notification.
 
 ## Configure once
 

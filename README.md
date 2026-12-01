@@ -11,6 +11,12 @@ yourself, or get your team's endpoint and shared secret from its administrator.
 
 ## Requirements
 
+Since 0.6.0, **结束并移除** in automatic tasks can end a reviewed old job on the
+server and remove its local list entry after confirmation. Worktrees and sessions
+remain. Interrupted acknowledgements retry cancellation only. Send the URL in a
+new Feishu message to start a separate job. Requires server 0.2.2+ and feishu-bro
+0.2.1+; see [ending an old task](DISPATCH.md#end-an-old-task-and-start-fresh-060).
+
 Since 0.5.0, **自动任务** (the toolbar clock icon) shows locally claimed Feishu
 jobs, preparation stages and safe failure diagnostics, with **打开会话** once a
 DSH session ID has been saved. Since 0.5.1, a missing ID does not imply that no

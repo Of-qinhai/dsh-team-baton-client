@@ -86,6 +86,13 @@ const server = createServer(async (request, response) => {
     if (body.action === 'dispatch.jobs') return state.failDispatchRead
       ? send(response, { ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400)
       : send(response, { ok: true, jobs: state.dispatchJobs, paused: state.dispatchJobs.some(job => job.status === 'needs_review'), dispatch: { enabled: true, state: 'ready' } })
+    if (body.action === 'dispatch.dismiss') {
+      if (body.confirmed !== true) return send(response, { ok: false, code: 'confirmation_required' }, 400)
+      const job = state.dispatchJobs.find(job => job.id === body.jobId)
+      if (!job || job.status !== 'needs_review') return send(response, { ok: false, code: 'invalid_job' }, 409)
+      state.dispatchJobs = state.dispatchJobs.filter(job => job.id !== body.jobId)
+      return send(response, { ok: true, removed: true })
+    }
     if (body.action === 'session') return send(response, { ok: true, exists: body.sessionId === 'session-dispatch' || Object.values(state.local).some(record => record.sessionId === body.sessionId) })
     if (body.action === 'environments.list') return send(response, { ok: true, environments: state.environments })
     if (body.action === 'projects.list') return send(response, { ok: true, ...state.projectSettings })

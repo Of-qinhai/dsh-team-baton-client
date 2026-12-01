@@ -5,7 +5,8 @@ import { readMaterials, readPrivateJson, validateWorkerToken, writePrivateJson }
 import { prepareWorkspace, publicManifest, verifyWorkspace } from './workspaces.js'
 
 const ACTIVE_PHASES = new Set(['preparing', 'creating', 'prompt_intent', 'running'])
-const STATUSES = new Set(['claimed', 'running', 'awaiting_input', 'delivered', 'failed', 'needs_review'])
+const STATUSES = new Set(['claimed', 'running', 'awaiting_input', 'delivered', 'failed', 'needs_review', 'cancelled'])
+const dismissalError = code => Object.assign(new Error('dispatch removal requires review'), { code })
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)
 const attention = '本机执行需要人工检查，自动接单已暂停。请在 Baton「自动任务」中检查保留的工作区与会话；任务不会自动重跑。'
 const STAGES = {
@@ -47,12 +48,13 @@ export async function readLocalJobs(path) {
   for (const [id, record] of records) {
     if (!validId(id) || record?.id !== id || !validId(record.project) || !STATUSES.has(record.status) || !Number.isSafeInteger(record.round) || record.round < 1) throw new Error('invalid dispatch job checkpoint')
   }
-  return records.reverse().sort((left, right) => Number(right[1].status === 'needs_review') - Number(left[1].status === 'needs_review')).slice(0, 100).map(([, record]) => {
+  return records.filter(([, record]) => !(record.status === 'cancelled' && record.dismissed === true)).reverse().sort((left, right) => Number(right[1].status === 'needs_review') - Number(left[1].status === 'needs_review')).slice(0, 100).map(([, record]) => {
     const progress = safeProgress(record.progress)
     const failure = safeFailure(record.failure)
     return {
       id: record.id, project: record.project, round: record.round, status: record.status,
       phase: [...ACTIVE_PHASES, ...STATUSES].includes(record.phase) ? record.phase : 'unknown',
+      ...(record.cancelIntent ? { removalPending: true } : {}),
       ...(typeof record.sessionId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(record.sessionId) ? { sessionId: record.sessionId } : {}),
       ...(progress ? { progress: { ...progress, label: STAGES[progress.stage] } } : {}),
       ...(failure ? { failure: { ...failure, message: failureMessage(failure) } } : {}),
@@ -107,6 +109,10 @@ export function createDshAdapter(ctx) {
       return { sessionId: created.sessionId }
     },
     state(args) { return ctx.sessionController.state(args, controller.signal) },
+    async exists(sessionId) {
+      const persistence = ctx.get?.('sessionPersistence')
+      return persistence ? Boolean(await persistence.stat(sessionId)) : undefined
+    },
     prompt({ sessionId, requestId, text }) {
       return ctx.sessionController.prompt({ sessionId, requestId, mode: 'queue', content: [{ type: 'text', text }] }, controller.signal)
     },
@@ -190,6 +196,40 @@ export class DispatchWorker {
 
   stop() { this.stopped = true; clearInterval(this.timer); this.adapter.stop?.() }
 
+  async dismiss(jobId, confirmed) {
+    if (confirmed !== true) throw dismissalError('confirmation_required')
+    if (this.busy) throw dismissalError('dispatch_busy')
+    if (this.stopped || !this.connection.authenticated) throw dismissalError('dispatch_offline')
+    const record = validId(jobId) ? this.store.data.jobs[jobId] : undefined
+    if (!record || record.status !== 'needs_review') throw dismissalError('invalid_job')
+    const operation = (async () => {
+      await this.checkDismissalSession(record)
+      const pending = record.cancelIntent ? record : await this.checkpoint({ ...record, cancelIntent: { eventId: randomUUID() } })
+      await this.finishDismissal(pending)
+      return { removed: true }
+    })()
+    this.busy = operation.catch(() => {}).finally(() => { this.busy = undefined })
+    return operation
+  }
+
+  async checkDismissalSession(record) {
+    if (!record.sessionId) return
+    try {
+      if (await this.adapter.exists?.(record.sessionId) === false) return
+      const state = await this.adapter.state({ sessionId: record.sessionId })
+      if (state.running || state.queue?.length || state.pendingInput?.length) throw dismissalError('session_busy')
+      if (state.running !== false) throw dismissalError('session_unavailable')
+    } catch (error) { throw dismissalError(error?.code === 'session_busy' ? 'session_busy' : 'session_unavailable') }
+  }
+
+  async finishDismissal(record) {
+    await this.checkDismissalSession(record)
+    if (!validId(record.cancelIntent?.eventId)) throw dismissalError('invalid_job')
+    const response = await this.#request('job.cancel', { jobId: record.id, round: record.round, eventId: record.cancelIntent.eventId })
+    if (response?.job?.id !== record.id || response.job.round !== record.round || response.job.status !== 'cancelled') throw dismissalError('cancel_unconfirmed')
+    await this.checkpoint({ ...record, status: 'cancelled', phase: 'cancelled', dismissed: true, cancelIntent: undefined, pendingUpdate: undefined, reviewPending: false, ackPending: undefined })
+  }
+
   async checkpoint(record) {
     if (this.stopped) throw new Error('dispatch stopped')
     return this.store.put(record)
@@ -226,7 +266,10 @@ export class DispatchWorker {
   }
 
   async run() {
+    const pendingRemoval = Object.values(this.store.data.jobs).find(record => record.cancelIntent && record.status !== 'cancelled')
+    if (pendingRemoval) { await this.finishDismissal(pendingRemoval); return }
     for (let record of Object.values(this.store.data.jobs)) {
+      if (record.status === 'cancelled') continue
       record = await this.flush(record)
       if (record.reviewPending) { await this.review(record); return }
       if (record.status === 'needs_review') return

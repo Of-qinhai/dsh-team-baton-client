@@ -26,7 +26,7 @@ async function fixture(run, options = {}) {
   let route
   const tools = new Map()
   for (const method of ['start', 'stop', 'sync', 'taskGet', 'taskRespond', 'taskSend', 'taskArchive', 'taskRestore', 'taskDelete', 'setEnvironments', 'request']) saved[method] = BatonConnection.prototype[method]
-  BatonConnection.prototype.request = async function (type, data) { calls.dispatch.push({ type, data }); return { job: null } }
+  BatonConnection.prototype.request = async function (type, data) { calls.dispatch.push({ type, data }); return options.dispatch ? options.dispatch(type, data) : { job: null } }
   BatonConnection.prototype.start = function () {
     client = this
     this.authenticated = true
@@ -126,6 +126,39 @@ test('session lookup failures return a fixed diagnostic without private backend 
   assert.match(result.error, /无法确认会话状态/)
   assert.equal(JSON.stringify(result).includes('private-error'), false)
 }, { sessionStat() { throw Error('/private-error/session token=private-error') } }))
+
+test('ending automatic jobs requires an active worker instead of deleting private checkpoints directly', () => fixture(async ({ panel }) => {
+  const result = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: true })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'dispatch_unavailable')
+}))
+
+for (const fail of [false, true]) {
+  test(`automatic job removal route confirms server cancellation and sanitizes errors (${fail})`, () => fixture(async ({ panel, calls, base }) => {
+    for (let attempt = 0; attempt < 20 && (await panel({ action: 'snapshot' })).dispatch.state !== 'ready'; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
+    await new Promise(resolve => setImmediate(resolve))
+    const unconfirmed = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: false })
+    assert.equal(unconfirmed.code, 'confirmation_required')
+    const result = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: true })
+    assert.equal(result.ok, !fail)
+    assert.equal(JSON.stringify(result).includes('private-error'), false)
+    assert.equal(calls.creates, 0)
+    assert.equal(calls.prompts, 0)
+    const saved = JSON.parse(await readFile(join(base, 'jobs.json'), 'utf8')).jobs['job-old']
+    assert.equal(saved.status, fail ? 'needs_review' : 'cancelled')
+    assert.equal((await panel({ action: 'dispatch.jobs' })).paused, fail)
+  }, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
+    await mkdir(base, { recursive: true })
+    const configuration = { version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'removal-demo', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
+    await writeFile(join(base, 'projects.json'), JSON.stringify(configuration), { mode: 0o600 })
+    await writeFile(join(base, 'jobs.json'), JSON.stringify({ version: 1, jobs: { 'job-old': { id: 'job-old', project: 'removal-demo', round: 1, status: 'needs_review', phase: 'needs_review' } } }), { mode: 0o600 })
+  }, dispatch(type, data) {
+    assert.equal(type, 'job.cancel')
+    assert.equal(data.workerToken, 'x'.repeat(40))
+    if (fail) throw Object.assign(Error('/private-error token=private-error'), { code: 'private-error' })
+    return { job: { id: data.jobId, round: data.round, status: 'cancelled' } }
+  } }))
+}
 
 test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
   for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))

@@ -180,11 +180,16 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 .bt-project-dialog .bt-dialog-header,.bt-project-dialog .bt-dialog-footer{flex:none}
 .bt-project-dialog .bt-dialog-footer{flex-wrap:wrap}
 .bt-dispatch-list{list-style:none;padding:0;margin:0;display:grid;gap:12px;align-content:start}
+.bt-project-dialog:has(.bt-dispatch-list) .bt-dialog-body{align-content:start}
 .bt-dispatch-job{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;overflow-wrap:anywhere}
 .bt-dispatch-head{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
 .bt-dispatch-job h3{font-size:var(--bt-text-sm);margin:0}
 .bt-dispatch-job p{margin:8px 0;color:var(--bt-muted)}
 .bt-dispatch-job .bt-form-error{margin:10px 0}
+.bt-confirm-dialog{padding:0;color:var(--bt-fg);max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px)}
+.bt-confirm-dialog h1{margin:0;font-size:var(--bt-text-lg)}
+.bt-confirm-dialog:modal{overscroll-behavior:contain}
+.bt-confirm-dialog::backdrop{background:rgb(17 28 23 / 30%);overflow:hidden;overscroll-behavior:contain}
 .bt-project-form{display:grid;gap:18px;min-width:0}
 .bt-project-form fieldset{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;display:grid;gap:12px;margin:0}
 .bt-project-form legend{padding:0 6px;font-size:var(--bt-text-sm);font-weight:600}
@@ -405,6 +410,17 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         title: attention > 0 ? attention + ' 条待处理' : '接力',
         'aria-hidden': true,
       }, h(Icon, { name: 'inbox' }))
+    }
+
+    function ConfirmationDialog({ title, description, children, footer, close }) {
+      const ref = useRef(null)
+      const titleId = useId()
+      useEffect(() => { ref.current.showModal() }, [])
+      return h('dialog', { ref, className: 'bt-dialog bt-confirm-dialog', 'aria-labelledby': titleId, onClose: close }, [
+        h('header', { key: 'header', className: 'bt-dialog-header' }, [h('div', { key: 'text' }, [h('h1', { key: 'title', id: titleId }, title), h('p', { key: 'description' }, description)]), h(IconButton, { key: 'close', label: '关闭对话框', icon: 'close', onClick: () => ref.current.close() })]),
+        h('div', { key: 'body', className: 'bt-dialog-body' }, children),
+        h('footer', { key: 'footer', className: 'bt-dialog-footer' }, footer),
+      ])
     }
 
     class PanelBoundary extends React.Component {
@@ -664,6 +680,11 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const [navigationError, setNavigationError] = useState('')
       const [loading, setLoading] = useState(true)
       const [opening, setOpening] = useState('')
+      const [removal, setRemoval] = useState(null)
+      const [confirmed, setConfirmed] = useState(false)
+      const [removing, setRemoving] = useState(false)
+      const [removalError, setRemovalError] = useState('')
+      const [completion, setCompletion] = useState('')
       const mounted = useRef(false)
       const reading = useRef(false)
       const load = useCallback(async () => {
@@ -686,10 +707,39 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const labels = { claimed: '已接单', running: '执行中', awaiting_input: '等待补充', delivered: '已交付', failed: '失败', needs_review: '需要检查' }
       const phases = { preparing: '准备工作区', creating: '创建会话', prompt_intent: '提交请求' }
       const jobs = snapshot?.jobs ?? []
+      const cancelRemoval = () => { setRemoval(null); setConfirmed(false); setRemovalError('') }
+      if (removal) return h(ConfirmationDialog, {
+        key: 'confirm', title: '结束并移除旧任务', description: '工作区和会话会保留，不会删除文件或重新运行任务。服务端确认结束后，才释放占用并移除列表记录。', close: cancelRemoval,
+        footer: [h(Button, { key: 'cancel', autoFocus: true, disabled: removing, onClick: cancelRemoval }, '取消'), h(Button, { key: 'confirm', tone: 'danger', busy: removing, disabled: !confirmed || removing, onClick: async () => {
+          setRemoving(true)
+          setRemovalError('')
+          try {
+            await call({ action: 'dispatch.dismiss', jobId: removal.id, confirmed: true })
+            if (mounted.current) { cancelRemoval(); setCompletion('旧任务已结束并移除。可在飞书重新发送工作项链接并 @ 机器人，以新任务重新开始。'); await load() }
+          } catch (error) {
+            const messages = {
+              session_busy: '会话仍在运行、排队或等待批准，请先在 DSH 中停止该任务。',
+              session_unavailable: '无法确认会话已停止，任务记录保留，请检查 DSH 会话后重试。',
+              dispatch_busy: '插件正在处理任务状态，请稍后再试。',
+              dispatch_offline: '结束任务需要连接服务端，请连接后重试。',
+              dispatch_unavailable: '请先启用自动接单并重载插件，连接服务端后再结束任务。',
+              invalid_job: '当前任务状态已变化，请取消并刷新列表后检查。',
+            }
+            if (mounted.current) setRemovalError(Object.hasOwn(messages, error.data?.code) ? messages[error.data.code] : '结束结果尚未确认，任务记录保留。请检查连接与服务端版本，稍后重试确认。')
+          } finally { if (mounted.current) setRemoving(false) }
+        } }, '确认结束并移除')],
+      }, [
+        h('p', { key: 'job' }, `${removal.id} · ${removal.project} · 第 ${removal.round} 轮`),
+        h('p', { key: 'help' }, '如果已有 DSH 会话，请先停止执行并清空待批准操作。没有保存会话 ID，也可能在创建中断前产生过会话，请先检查。结束后请重新发送链接，不要回复旧任务消息。'),
+        h('label', { key: 'confirmation', className: 'bt-project-check' }, [h('input', { key: 'checkbox', type: 'checkbox', checked: confirmed, disabled: removing, onChange: event => setConfirmed(event.target.checked) }), '我已确认该任务没有正在运行或等待批准的 Agent 操作。']),
+        removalError ? h('p', { key: 'error', role: 'alert', className: 'bt-form-error' }, removalError) : null,
+      ])
       return h(Dialog, {
+        key: 'list',
         title: '自动任务', description: '本机已接单的飞书任务，每 2 秒刷新，最多显示 100 条；需要检查的任务优先显示。', close, wide: true,
         footer: [h(Button, { key: 'refresh', icon: 'refresh', onClick: load }, '刷新自动任务'), h(Button, { key: 'close', onClick: close }, '关闭')],
       }, [
+        completion ? h('p', { key: 'completed', role: 'status' }, completion) : null,
         snapshot?.paused ? h('p', { key: 'paused', className: 'bt-form-error', role: 'status' }, '自动接单已暂停：存在需要人工检查的任务。工作区与会话保留，任务不会自动重跑。') : null,
         snapshot?.dispatch?.state === 'configuration_error' ? h('p', { key: 'configuration', className: 'bt-form-error' }, '自动接单配置无法加载，请检查「自动接单配置」和本机私有文件。') : null,
         snapshot?.dispatch?.enabled === false ? h('p', { key: 'disabled' }, '当前未启用自动接单，仍可查看本机历史任务。') : null,
@@ -707,6 +757,8 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
             if (mounted.current) setOpening('')
           } }, '打开会话') : h('p', { key: 'no-session' }, '尚无可定位的 DSH 会话记录。'),
           !job.sessionId && (job.phase === 'creating' || job.progress?.stage === 'create_session') ? h('p', { key: 'uncertain' }, '会话创建结果未确认，请先检查 DSH 现有会话；不要重复执行。') : null,
+          job.removalPending ? h('p', { key: 'pending', role: 'status' }, '结束操作等待确认，记录保留；只会重试结束确认，不会重跑业务。') : null,
+          job.status === 'needs_review' ? h(Button, { key: 'remove', tone: 'danger', disabled: !!opening || removing, onClick: () => { setRemoval(job); setConfirmed(false); setRemovalError('') } }, job.removalPending ? '重试确认结束' : '结束并移除') : null,
         ]))),
       ])
     }

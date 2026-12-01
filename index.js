@@ -407,6 +407,21 @@ export async function apply(ctx, config) {
             return json({ ok: true, jobs, dispatch: dispatchStatus, paused: jobs.some(job => job.status === 'needs_review') })
           } catch { return json({ ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400) }
         }
+        if (action === 'dispatch.dismiss') {
+          if (!dispatchWorker) return json({ ok: false, code: 'dispatch_unavailable', error: '请先启用自动接单并重载插件，连接服务端后再结束任务。' }, 503)
+          try { return json({ ok: true, ...await dispatchWorker.dismiss(body.jobId, body.confirmed) }) } catch (error) {
+            const messages = {
+              confirmation_required: '请先确认该任务的 Agent 执行与待批准操作均已停止。',
+              dispatch_busy: '插件正在处理任务状态，请稍后再试。',
+              dispatch_offline: '结束任务需要连接服务端，请连接后重试。',
+              invalid_job: '当前任务状态已变化，请刷新列表后检查。',
+              session_busy: '会话仍在运行、排队或等待批准，请先在 DSH 中停止该任务。',
+              session_unavailable: '无法确认会话已停止，任务记录保留，请检查 DSH 会话后重试。',
+            }
+            const code = Object.hasOwn(messages, error?.code) ? error.code : 'cancel_unconfirmed'
+            return json({ ok: false, code, error: messages[code] ?? '结束结果尚未确认，任务记录保留。请检查连接与服务端版本，稍后重试确认。' }, 409)
+          }
+        }
         if (action === 'projects.list') {
           try { return json({ ok: true, ...await projectSettings.list() }) } catch { return json({ ok: false, error: '项目配置无法读取，请检查本机私有配置文件格式与权限。' }, 400) }
         }

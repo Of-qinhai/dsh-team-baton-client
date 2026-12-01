@@ -367,6 +367,97 @@ test('worker rejects missing or invalid dispatch token even when constructed dir
   assert.deepEqual(f.calls.requests, [])
 })
 
+async function reviewFixture(t) {
+  const f = await fixture(t)
+  await f.store.put({ ...job(), status: 'needs_review', phase: 'needs_review', sessionId: 'session-private', manifest })
+  const request = f.settings.connection.request.bind(f.settings.connection)
+  f.settings.connection.request = async (type, data) => {
+    if (type === 'job.claim') { await request(type, data); return { job: null } }
+    if (type !== 'job.cancel') return request(type, data)
+    f.calls.requests.push({ type, data: structuredClone(data) })
+    const disk = JSON.parse(await readFile(f.store.path))
+    assert.equal(disk.jobs['job-1'].cancelIntent.eventId, data.eventId)
+    return { job: { ...job(), status: 'cancelled' } }
+  }
+  return f
+}
+
+test('confirmed removal releases server ownership before hiding the record and retains all local work', async t => {
+  const f = await reviewFixture(t)
+  await assert.rejects(f.worker.dismiss('job-1', false), error => error.code === 'confirmation_required')
+  assert.equal(f.calls.requests.length, 0)
+  await f.worker.dismiss('job-1', true)
+  const saved = f.store.data.jobs['job-1']
+  assert.equal(saved.status, 'cancelled')
+  assert.equal(saved.dismissed, true)
+  assert.deepEqual(saved.manifest, manifest)
+  assert.equal(saved.sessionId, 'session-private')
+  assert.deepEqual(await readLocalJobs(f.store.path), [])
+  const sent = f.calls.requests[0]
+  assert.equal(sent.type, 'job.cancel')
+  assert.equal(sent.data.workerToken, 'x'.repeat(40))
+  assert.equal(JSON.stringify({ ...sent.data, workerToken: undefined }).includes('/private'), false)
+  assert.deepEqual(f.calls.creates, [])
+  assert.deepEqual(f.calls.prompts, [])
+  await f.worker.tick()
+  assert.equal(f.calls.requests.some(call => call.type === 'job.claim'), true)
+})
+
+test('lost cancellation response remains visible and retries the same intent after restart without execution', async t => {
+  const f = await reviewFixture(t)
+  const request = f.settings.connection.request.bind(f.settings.connection)
+  let fail = true
+  f.settings.connection.request = async (type, data) => {
+    const result = await request(type, data)
+    if (type === 'job.cancel' && fail) { fail = false; throw Error('lost cancellation acknowledgement') }
+    return result
+  }
+  await assert.rejects(f.worker.dismiss('job-1', true))
+  assert.equal((await readLocalJobs(f.store.path))[0].removalPending, true)
+  assert.equal(f.store.data.jobs['job-1'].status, 'needs_review')
+  const older = { ...job(), id: 'job-older', status: 'needs_review', phase: 'needs_review' }
+  await writeFile(f.store.path, JSON.stringify({ version: 1, jobs: { [older.id]: older, ...f.store.data.jobs } }), { mode: 0o600 })
+  const restarted = new JobStore(f.store.path)
+  await restarted.load()
+  const worker = new DispatchWorker({ ...f.settings, store: restarted })
+  await worker.tick()
+  const cancellations = f.calls.requests.filter(call => call.type === 'job.cancel')
+  assert.equal(cancellations.length, 2)
+  assert.deepEqual(cancellations[0].data, cancellations[1].data)
+  assert.equal(restarted.data.jobs['job-1'].status, 'cancelled')
+  assert.equal(restarted.data.jobs['job-older'].status, 'needs_review')
+  assert.deepEqual(f.calls.creates, [])
+  assert.deepEqual(f.calls.prompts, [])
+})
+
+test('removal refuses active, queued, waiting-approval or unreadable sessions and concurrent worker work', async t => {
+  const f = await reviewFixture(t)
+  for (const state of [{ running: true }, { queue: [{}] }, { pendingInput: [{}] }]) {
+    f.settings.adapter.state = async () => state
+    await assert.rejects(f.worker.dismiss('job-1', true), error => error.code === 'session_busy')
+    await f.worker.busy
+  }
+  f.settings.adapter.state = async () => { throw Error('/private backend error') }
+  await assert.rejects(f.worker.dismiss('job-1', true), error => error.code === 'session_unavailable' && !error.message.includes('/private'))
+  await f.worker.busy
+  f.worker.busy = Promise.resolve()
+  await assert.rejects(f.worker.dismiss('job-1', true), error => error.code === 'dispatch_busy')
+  assert.equal(f.calls.requests.length, 0)
+  assert.equal(f.store.data.jobs['job-1'].cancelIntent, undefined)
+})
+
+test('a deleted recorded session or confirmed missing session id does not permanently block removal', async t => {
+  const f = await reviewFixture(t)
+  f.settings.adapter.exists = async () => false
+  f.settings.adapter.state = async () => { throw Error('must not query deleted session') }
+  await f.worker.dismiss('job-1', true)
+  assert.equal(f.store.data.jobs['job-1'].status, 'cancelled')
+  await f.worker.busy
+  await f.store.put({ ...job(), status: 'needs_review', phase: 'needs_review' })
+  await f.worker.dismiss('job-1', true)
+  assert.equal(f.store.data.jobs['job-1'].status, 'cancelled')
+})
+
 test('server rejection of an incorrect dispatch token cannot create or prompt a session', async t => {
   const f = await fixture(t)
   let rejected = 0

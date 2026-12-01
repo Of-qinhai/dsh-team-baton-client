@@ -106,6 +106,43 @@ try {
     const topbar = page.locator('.bt-topbar')
     assert.equal(await topbar.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true)
   }, { viewport: { width: 340, height: 900 } })
+
+  await check('ending an old job requires confirmation and restores claiming without deleting work', async (page, dialog) => {
+    await page.request.post(base + '/__preview', { data: { dispatchJobs: [{ ...job, status: 'needs_review', phase: 'needs_review' }] } })
+    await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
+    await dialog.getByRole('button', { name: '结束并移除', exact: true }).click()
+    const confirmation = page.getByRole('dialog', { name: '结束并移除旧任务', exact: true })
+    await expect(confirmation.getByText(/工作区和会话会保留/)).toBeVisible()
+    await expect(confirmation.getByRole('button', { name: '确认结束并移除', exact: true })).toBeDisabled()
+    if (process.env.BATON_SCREENSHOT_DIR) {
+      await mkdir(process.env.BATON_SCREENSHOT_DIR, { recursive: true })
+      await page.screenshot({ path: join(process.env.BATON_SCREENSHOT_DIR, 'dispatch-removal-confirmation.png'), fullPage: true })
+    }
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click()
+    const untouched = await (await page.request.get(base + '/__preview/state')).json()
+    assert.equal(untouched.dispatchJobs.length, 1)
+    await dialog.getByRole('button', { name: '结束并移除', exact: true }).click()
+    await confirmation.getByLabel('我已确认该任务没有正在运行或等待批准的 Agent 操作。', { exact: true }).check()
+    await confirmation.getByRole('button', { name: '确认结束并移除', exact: true }).click()
+    await expect(dialog.getByText('暂无本机自动任务', { exact: true })).toBeVisible()
+    await expect(dialog.getByText(/自动接单已暂停/)).toHaveCount(0)
+    await expect(dialog.getByRole('status').filter({ hasText: '可在飞书重新发送工作项链接' })).toBeVisible()
+  })
+
+  await check('an uncertain cancellation keeps the old task visible and preserves confirmation for retry', async (page, dialog) => {
+    await page.request.post(base + '/__preview', { data: { dispatchJobs: [{ ...job, status: 'needs_review', phase: 'needs_review' }] } })
+    await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
+    await dialog.getByRole('button', { name: '结束并移除', exact: true }).click()
+    const confirmation = page.getByRole('dialog', { name: '结束并移除旧任务', exact: true })
+    await confirmation.getByLabel('我已确认该任务没有正在运行或等待批准的 Agent 操作。', { exact: true }).check()
+    await page.route('**/api/baton', route => route.request().postDataJSON().action === 'dispatch.dismiss'
+      ? route.fulfill({ status: 409, json: { ok: false, error: '结束结果尚未确认，任务记录保留。' } }) : route.continue())
+    await confirmation.getByRole('button', { name: '确认结束并移除', exact: true }).click()
+    await expect(confirmation.getByRole('alert')).toContainText('结束结果尚未确认')
+    await expect(confirmation.getByLabel('我已确认该任务没有正在运行或等待批准的 Agent 操作。', { exact: true })).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByText('job-example', { exact: true })).toBeVisible()
+  })
 } finally { await browser.close() }
 
 if (failures.length) throw new Error(failures.length + ' dispatch regression(s) failed')
