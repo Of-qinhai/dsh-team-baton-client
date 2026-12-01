@@ -13,8 +13,14 @@ export function validateRef(ref) {
   return ref
 }
 
+export function validateWorkerToken(value) {
+  if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') < 32) throw new Error('workerToken must be an independent dispatch credential of at least 32 bytes')
+  return value
+}
+
 export function validateProjects(configuration) {
   if (configuration?.version !== 1 || !isAbsolute(configuration.workspaceRoot ?? '') || !Array.isArray(configuration.projects) || !configuration.projects.length || configuration.projects.length > 20) throw new Error('projects configuration needs version 1, absolute workspaceRoot and 1–20 projects')
+  validateWorkerToken(configuration.workerToken)
   const projects = new Set()
   for (const project of configuration.projects) {
     if (!isKey(project?.key) || projects.has(project.key)) throw new Error('invalid or duplicate project key')

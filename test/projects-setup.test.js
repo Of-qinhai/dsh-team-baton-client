@@ -10,7 +10,7 @@ const execute = promisify(execFile)
 test('one-time project setup validates supplied values, opts in and preserves existing settings', async t => {
   const base = await mkdtemp(join(tmpdir(), 'baton-project-setup-'))
   t.after(() => rm(base, { recursive: true, force: true }))
-  const configuration = { version: 1, workspaceRoot: join(base, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: base, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
+  const configuration = { version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(base, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: base, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
   const draft = join(base, 'draft.json')
   await writeFile(draft, JSON.stringify(configuration))
   await writeFile(join(base, 'settings.json'), JSON.stringify({ displayName: 'Keep', serverUrl: 'wss://example.test/ws', arbitrary: 'preserve' }), { mode: 0o600 })
@@ -20,6 +20,7 @@ test('one-time project setup validates supplied values, opts in and preserves ex
   assert.equal(settings.dispatchEnabled, true)
   assert.equal(settings.arbitrary, 'preserve')
   assert.equal(settings.displayName, 'Keep')
+  assert.equal(settings.workerToken, undefined)
   await writeFile(join(base, 'secret'), 's'.repeat(32), { mode: 0o600 })
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [new URL('../setup.mjs', import.meta.url).pathname], { env: { ...process.env, BATON_HOME: base, BATON_SECRET_FILE: join(base, 'secret') }, stdio: ['pipe', 'ignore', 'ignore'] })

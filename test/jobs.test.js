@@ -43,7 +43,7 @@ async function fixture(t, options = {}) {
     },
     async wait(args) { calls.waits.push(args); return { reason: 'idle', state: { running: false, cursor: ++cursor, pendingInput: [] }, output: { records: [{ type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: output }] } } } }] } } },
   }
-  const settings = { store, connection, adapter, configuration: { workspaceRoot: '/private/managed', projects: [{ key: 'example', repositories: [], materials: { linkedTools: [] } }] },
+  const settings = { store, connection, adapter, configuration: { workerToken: 'x'.repeat(40), workspaceRoot: '/private/managed', projects: [{ key: 'example', repositories: [], materials: { linkedTools: [] } }] },
     prepare: async () => structuredClone(manifest), verify: async () => {}, materials: async () => ({ text: 'Read details', linkedSources: [], linkedTools: [] }) }
   const worker = new DispatchWorker(settings)
   return { store, worker, calls, settings, setInputs(value) { inputs = value }, finish(status = 'delivered', text = 'Implemented; tests passed') {
@@ -238,6 +238,7 @@ test('a lost delivery response followed by a new server round reconciles stale u
   const request = f.settings.connection.request.bind(f.settings.connection)
   let lost = false
   f.settings.connection.request = async (type, data) => {
+    assert.equal(data.workerToken, 'x'.repeat(40))
     if (type === 'job.update' && data.status === 'delivered') {
       if (!lost) { lost = true; throw Object.assign(Error('lost response'), { code: 'timeout' }) }
       throw Object.assign(Error('new round already queued'), { code: 'stale_round' })
@@ -253,4 +254,46 @@ test('a lost delivery response followed by a new server round reconciles stale u
   assert.equal(f.calls.prompts.length, 2)
   assert.equal(f.store.data.jobs['job-1'].round, 2)
   assert.equal(f.calls.creates.length, 1)
+})
+
+test('all dispatch calls carry the independent token without persisting or prompting it', async t => {
+  const f = await fixture(t)
+  const token = f.settings.configuration.workerToken
+  await f.worker.tick()
+  f.finish('delivered', `Validated. ${token}`)
+  await f.worker.tick()
+  f.setInputs([{ id: 'input-2', round: 2, text: 'Followup' }])
+  await f.worker.tick()
+  assert.deepEqual(new Set(f.calls.requests.map(call => call.type)), new Set(['job.claim', 'job.update', 'job.inputs', 'job.inputAck']))
+  for (const call of f.calls.requests) {
+    assert.equal(call.data.workerToken, token)
+    if (call.type === 'job.update') assert.equal(call.data.text.includes(token), false)
+  }
+  assert.equal(JSON.stringify(f.calls.prompts).includes(token), false)
+  assert.equal((await readFile(f.store.path, 'utf8')).includes(token), false)
+  assert.equal(JSON.stringify(f.store.data).includes(token), false)
+})
+
+test('worker rejects missing or invalid dispatch token even when constructed directly', async t => {
+  const f = await fixture(t)
+  for (const workerToken of [undefined, null, 123, 'x'.repeat(31)]) {
+    assert.throws(() => new DispatchWorker({ ...f.settings, configuration: { ...f.settings.configuration, workerToken } }), /workerToken/)
+  }
+  assert.deepEqual(f.calls.requests, [])
+})
+
+test('server rejection of an incorrect dispatch token cannot create or prompt a session', async t => {
+  const f = await fixture(t)
+  let rejected = 0
+  const worker = new DispatchWorker({ ...f.settings, connection: { authenticated: true, async request(type, data) {
+    assert.equal(type, 'job.claim')
+    assert.equal(data.workerToken, 'x'.repeat(40))
+    rejected++
+    throw Object.assign(Error('invalid dispatch credential'), { code: 'forbidden' })
+  } } })
+  await worker.tick()
+  assert.equal(rejected, 1)
+  assert.deepEqual(f.calls.creates, [])
+  assert.deepEqual(f.calls.prompts, [])
+  assert.deepEqual(f.store.data.jobs, {})
 })

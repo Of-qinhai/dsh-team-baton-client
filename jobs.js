@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { open, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readMaterials, readPrivateJson, writePrivateJson } from './projects.js'
+import { readMaterials, readPrivateJson, validateWorkerToken, writePrivateJson } from './projects.js'
 import { prepareWorkspace, publicManifest, verifyWorkspace } from './workspaces.js'
 
 const ACTIVE_PHASES = new Set(['preparing', 'creating', 'prompt_intent', 'running'])
@@ -65,9 +65,9 @@ export function createDshAdapter(ctx) {
   }
 }
 
-function boundedSummary(text, record) {
+function boundedSummary(text, record, workerToken) {
   let value = typeof text === 'string' ? text : 'Task status updated.'
-  const privateValues = [record.sessionId, record.prompt?.token, record.manifest?.root, ...(record.manifest?.repositories ?? []).flatMap(repo => [repo.path, repo.source])].filter(Boolean).sort((left, right) => right.length - left.length)
+  const privateValues = [workerToken, record.sessionId, record.prompt?.token, record.manifest?.root, ...(record.manifest?.repositories ?? []).flatMap(repo => [repo.path, repo.source])].filter(Boolean).sort((left, right) => right.length - left.length)
   for (const secret of privateValues) value = value.split(secret).join('[local]')
   value = value.replace(/\b(?:session-[A-Za-z0-9_-]+|(?:sk|ghp|github_pat)-[A-Za-z0-9_-]{12,})\b/g, '[private]')
     .replace(/\b(?:Bearer\s+\S+|(?:token|password|secret|api[_-]?key)\s*[:=]\s*\S+)/gi, '[private]')
@@ -111,10 +111,17 @@ function readReport(waited, record) {
 }
 
 export class DispatchWorker {
+  #workerToken
+
   constructor({ connection, store, adapter, configuration, prepare = prepareWorkspace, verify = verifyWorkspace, materials = readMaterials, onError = () => {} }) {
+    this.#workerToken = validateWorkerToken(configuration?.workerToken)
     Object.assign(this, { connection, store, adapter, configuration, prepare, verify, materials, onError })
     this.busy = undefined
     this.stopped = false
+  }
+
+  #request(type, data = {}) {
+    return this.connection.request(type, { ...data, workerToken: this.#workerToken })
   }
 
   tick() {
@@ -139,9 +146,9 @@ export class DispatchWorker {
 
   async flush(record) {
     if (!record.pendingUpdate) return record
-    try { await this.connection.request('job.update', record.pendingUpdate) } catch (error) {
+    try { await this.#request('job.update', record.pendingUpdate) } catch (error) {
       if (error.code !== 'stale_round' || !['awaiting_input', 'delivered', 'failed'].includes(record.pendingUpdate.status)) throw error
-      const response = await this.connection.request('job.list', {})
+      const response = await this.#request('job.list', {})
       const current = response.jobs?.find(job => job.id === record.id)
       if (current?.round !== record.round + 1 || current.status !== 'queued' || current.project !== record.project || current.workItemUrl !== record.workItemUrl) throw error
     }
@@ -150,7 +157,7 @@ export class DispatchWorker {
 
   async update(record, status, text, { includeManifest = false } = {}) {
     record = await this.checkpoint({ ...record, status, phase: status, pendingUpdate: {
-      jobId: record.id, round: record.round, eventId: randomUUID(), status, text: boundedSummary(text, record),
+      jobId: record.id, round: record.round, eventId: randomUUID(), status, text: boundedSummary(text, record, this.#workerToken),
       ...(includeManifest ? { manifest: record.publicManifest } : {}),
     } })
     return this.flush(record)
@@ -162,7 +169,7 @@ export class DispatchWorker {
 
   async acknowledge(record) {
     if (!record.ackPending) return record
-    await this.connection.request('job.inputAck', { jobId: record.id, inputId: record.ackPending })
+    await this.#request('job.inputAck', { jobId: record.id, inputId: record.ackPending })
     return this.checkpoint({ ...record, ackPending: undefined })
   }
 
@@ -175,7 +182,7 @@ export class DispatchWorker {
     }
     const running = Object.values(this.store.data.jobs).find(record => record.status === 'running')
     if (running) { await this.observe(running); return }
-    const result = await this.connection.request('job.claim', { projects: this.configuration.projects.map(project => project.key) })
+    const result = await this.#request('job.claim', { projects: this.configuration.projects.map(project => project.key) })
     const job = result.job
     if (!job) return
     if (!validId(job.id) || !Number.isSafeInteger(job.round) || job.round < 1 || typeof job.text !== 'string' || Buffer.byteLength(job.text) > 32 * 1024) throw new Error('invalid claimed job')
@@ -191,7 +198,7 @@ export class DispatchWorker {
     let input
     if (record) {
       if (record.project !== job.project || record.workItemUrl !== job.workItemUrl || record.round + 1 !== job.round || !['awaiting_input', 'delivered', 'failed'].includes(record.status)) { await this.review({ ...record, round: job.round }); return }
-      const response = await this.connection.request('job.inputs', { jobId: job.id })
+      const response = await this.#request('job.inputs', { jobId: job.id })
       const pending = response.inputs?.filter(item => item.round === job.round)
       if (pending?.length !== 1 || !validId(pending[0].id) || typeof pending[0].text !== 'string' || Buffer.byteLength(pending[0].text) > 32 * 1024) { await this.review({ ...record, round: job.round }); return }
       input = pending[0]
@@ -250,7 +257,7 @@ export class DispatchWorker {
     if (!Number.isSafeInteger(waited.state?.cursor) || waited.state.cursor < record.cursor) { await this.review(record); return }
     const observed = readReport(waited, record)
     const hasAssistantOutput = waited.output?.records?.some(entry => entry.type === 'event' && entry.event?.type === 'assistant/message')
-    const report = observed ? { status: observed.status, summary: boundedSummary(observed.summary, record) } : hasAssistantOutput ? undefined : record.report
+    const report = observed ? { status: observed.status, summary: boundedSummary(observed.summary, record, this.#workerToken) } : hasAssistantOutput ? undefined : record.report
     record = await this.checkpoint({ ...record, cursor: waited.state.cursor, report })
     if (waited.state.pendingInput?.length || waited.reason === 'input-required') {
       await this.update(record, 'awaiting_input', 'The local agent needs input or tool approval. Resolve it in DSH, then reply with the requested information.')

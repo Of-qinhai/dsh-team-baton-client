@@ -25,7 +25,7 @@ test('synthetic dispatch uses real Git worktrees and host adapter through same-s
   await git('remote', 'add', 'origin', join(base, 'remote.git'))
   await writeFile(join(source, 'fixture'), 'dirty original')
   const job = { id: 'synthetic-job', project: 'example', text: 'Implement synthetic task', workItemUrl: 'https://project.feishu.cn/sample/story/detail/123', round: 1 }
-  const configuration = { workspaceRoot: join(base, 'managed'), projects: [{ key: 'example', repositories: [{ key: 'app', path: source, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
+  const configuration = { workerToken: 'x'.repeat(40), workspaceRoot: join(base, 'managed'), projects: [{ key: 'example', repositories: [{ key: 'app', path: source, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
   const calls = { updates: [], prompts: [], creates: 0, acks: 0 }
   let status = 'queued'
   let input
@@ -34,6 +34,7 @@ test('synthetic dispatch uses real Git worktrees and host adapter through same-s
   const store = new JobStore(join(base, 'jobs.json'))
   await store.load()
   const connection = { authenticated: true, async request(type, data) {
+    assert.equal(data.workerToken, configuration.workerToken)
     if (type === 'job.claim') {
       if (status !== 'queued') return { job: null }
       status = 'claimed'

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { loadProjects, saveProjects, readMaterials } from '../projects.js'
 
-export const configuration = root => ({ version: 1, workspaceRoot: join(root, 'workspaces'), projects: [{
+export const configuration = root => ({ version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(root, 'workspaces'), projects: [{
   key: 'example', repositories: [{ key: 'app', path: root, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }],
   materials: { reader: 'meegle', profile: 'test', linkedTools: ['docs_reader'] },
 }] })
@@ -29,6 +29,18 @@ test('project setup writes private configuration and refuses invalid or exposed 
   const numeric = configuration(root)
   numeric.projects[0].key = 123
   await assert.rejects(saveProjects(path, numeric), /key/)
+})
+
+test('private project configuration rejects missing, short or non-string dispatch tokens', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'baton-project-token-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const path = join(root, 'projects.json')
+  for (const workerToken of [undefined, null, false, 123, '', 'x'.repeat(31)]) {
+    const draft = { ...configuration(root), workerToken }
+    await assert.rejects(saveProjects(path, draft), /workerToken/)
+    await writeFile(path, JSON.stringify(draft), { mode: 0o600 })
+    await assert.rejects(loadProjects(path), /workerToken/)
+  }
 })
 
 const url = 'https://project.feishu.cn/sample/story/detail/123'

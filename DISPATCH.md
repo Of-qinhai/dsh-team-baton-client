@@ -6,6 +6,10 @@ URL prefix, source chat and sender. There is no default project or baseline.
 Manual room handoffs and their approval flow continue to work when dispatch is
 disabled or its project configuration is invalid.
 
+Since 0.3.1, every dispatch request also requires an independent installation
+credential. The legacy shared room secret alone does not authorize `job.*`
+requests. Legacy room authentication and the HTTP bridge are unchanged.
+
 ## Configure once
 
 First run `baton-setup` for the server URL, shared secret and display name. Create
@@ -15,6 +19,7 @@ does not identify a real project or choose its baseline for you.
 ```json
 {
   "version": 1,
+  "workerToken": "REPLACE_WITH_YOUR_INDEPENDENT_INSTALLATION_DISPATCH_TOKEN",
   "workspaceRoot": "/absolute/path/outside/all/source/repositories/baton-workspaces",
   "projects": [
     {
@@ -52,6 +57,17 @@ use the default Meegle profile. Set `linkedTools` to the exact authorized reader
 tool names available to the dispatched DSH agent, or `[]` if there are none.
 Linked sources stay unread until a configured available tool actually reads them;
 required unread materials block delivery. The worker does not invent tool access.
+
+Provision `workerToken` as an independent random secret of at least 32 bytes,
+for example a value generated with `openssl rand -hex 32`. Store the same value
+in the server's private top-level `workerTokens` map under this installation's
+existing UUID: `workerTokens: {"<installation UUID>": "<same independent token>"}`.
+Use a different token for each installation. It must not reuse the shared room
+key or HTTP bridge credential. Supply it only in the private projects draft;
+the setup helper preserves it in the regular 0600 `projects.json` file and does
+not copy it into settings, profile patches or project tools. Missing, non-string
+or shorter-than-32-byte values disable dispatch before claiming work. A token
+that does not match the server's installation mapping is rejected by the server.
 
 ```sh
 baton-projects-setup /absolute/path/to/projects-draft.json
@@ -119,7 +135,10 @@ accepts a report only after the agent becomes idle. Silence/idle alone means
 with required unread/unavailable sources becomes `awaiting_input`.
 
 Only a bounded summary (at most 4096 UTF-8 bytes) and the public manifest leave
-the device through `job.update`. Known local paths/session IDs and obvious
+the device as task results through `job.update`. Transport authentication adds
+`workerToken` separately to every `job.*` request. The token is never inserted
+into prompts or job checkpoints and its exact value is included in summary
+redaction. Known local paths/session IDs and obvious
 credential-shaped text are redacted. The public manifest contains only repository
 keys, full baseline/target refs, immutable SHAs, task branch names and writable
 flags. Raw materials, output records, local paths and session IDs stay on the
@@ -131,6 +150,10 @@ a secret-detection guarantee; the agent is instructed to report no secrets.
 
 The existing protocol-v1 connection carries ordinary `{id,type,data}` requests
 and `{id,type:"ok",data}` responses. This worker uses:
+
+Every request below includes `workerToken` inside `data`, including retries and
+`job.list` reconciliation. The private request wrapper adds it at send time;
+durable pending-update payloads contain no authentication credential.
 
 - `job.claim {projects:[key]}` → `{job:null|{id,project,text,workItemUrl,round,source},recovery?}`; **recovery is top-level**.
 - `job.update {jobId,round,eventId,status,text,manifest?}`; the first running update includes the stored public manifest, reused exactly across rounds.
@@ -177,3 +200,5 @@ The tag-triggered release workflow replaces `cordis.patch.yml` with the safe
 private patches must never be packed directly for release. Version 0.3.0 adds
 `jobs.js`, `workspaces.js`, `projects.js`, `projects-setup.mjs` and this guide to
 the published package; server publication/deployment is handled separately.
+Version 0.3.1 requires the independent per-installation dispatch token described
+above; existing 0.3.0 project configurations must be updated before dispatch runs.

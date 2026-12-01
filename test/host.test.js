@@ -104,11 +104,11 @@ test('dispatch is disabled unless explicitly enabled and does not claim legacy t
 
 test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
   for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'] } })
+  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'], workerToken: 'x'.repeat(40) } })
   assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, true)
 }, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
   await mkdir(base, { recursive: true })
-  await writeFile(join(base, 'projects.json'), JSON.stringify({ version: 1, workspaceRoot: join(directory, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }), { mode: 0o600 })
+  await writeFile(join(base, 'projects.json'), JSON.stringify({ version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }), { mode: 0o600 })
 } }))
 
 test('invalid dispatch configuration leaves manual rooms usable', () => fixture(async ({ panel, calls }) => {
