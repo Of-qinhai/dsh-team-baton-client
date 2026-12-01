@@ -13,7 +13,8 @@ yourself, or get your team's endpoint and shared secret from its administrator.
 
 Since 0.5.0, **自动任务** (the toolbar clock icon) shows locally claimed Feishu
 jobs, preparation stages and safe failure diagnostics, with **打开会话** once a
-DSH session exists. Failures before session creation say so explicitly. Jobs
+DSH session ID has been saved. Since 0.5.1, a missing ID does not imply that no
+session exists, and interrupted creation reports an unconfirmed result. Jobs
 needing review pause dispatch and are never retried by upgrading. See
 [automatic task visibility](DISPATCH.md#observe-automatic-tasks-050).
 

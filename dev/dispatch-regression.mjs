@@ -32,7 +32,7 @@ async function check(name, run, options = {}) {
 try {
   await check('preparing task has a stage and no invented session; polling reveals a created session', async (page, dialog) => {
     await expect(dialog.getByText('拉取远端 · web', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('尚未创建 DSH 会话。', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('尚无可定位的 DSH 会话记录。', { exact: true })).toBeVisible()
     await expect(dialog.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0)
     await page.request.post(base + '/__preview', { data: { dispatchJobs: [{ ...job, status: 'running', phase: 'running', sessionId: 'session-dispatch', progress: { stage: 'observe_result', label: '等待 Agent 结果' } }] } })
     const open = dialog.getByRole('button', { name: '打开会话', exact: true })
@@ -46,7 +46,7 @@ try {
     await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
     await expect(dialog.getByText(/自动接单已暂停/)).toBeVisible()
     await expect(dialog.getByText(/旧版本未记录具体异常/)).toBeVisible()
-    await expect(dialog.getByText('尚未创建 DSH 会话。', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('尚无可定位的 DSH 会话记录。', { exact: true })).toBeVisible()
     await expect(dialog.getByRole('button', { name: /重试|重新执行/ })).toHaveCount(0)
   })
 
@@ -68,6 +68,15 @@ try {
     await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('自动任务记录无法读取')
     await expect(dialog.getByText('job-example', { exact: true })).toBeVisible()
+  })
+
+  await check('interrupted session creation reports uncertainty instead of asserting no session exists', async (page, dialog) => {
+    await page.request.post(base + '/__preview', { data: { dispatchJobs: [{ ...job, status: 'needs_review', phase: 'needs_review', progress: { stage: 'create_session', label: '创建 DSH 会话' }, failure: { stage: 'create_session', code: 'operation_failed', message: '创建 DSH 会话：操作未完成。' } }] } })
+    await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
+    await expect(dialog.getByText('尚无可定位的 DSH 会话记录。', { exact: true })).toBeVisible()
+    await expect(dialog.getByText(/会话创建结果未确认/)).toBeVisible()
+    await expect(dialog.getByText('尚未创建 DSH 会话。', { exact: true })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0)
   })
 
   await check('raw session lookup errors are never displayed by the client', async (page, dialog) => {

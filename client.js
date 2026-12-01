@@ -705,7 +705,8 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
             setNavigationError('')
             await locateSession(job.sessionId, message => { if (mounted.current) setNavigationError(message) })
             if (mounted.current) setOpening('')
-          } }, '打开会话') : h('p', { key: 'no-session' }, '尚未创建 DSH 会话。'),
+          } }, '打开会话') : h('p', { key: 'no-session' }, '尚无可定位的 DSH 会话记录。'),
+          !job.sessionId && (job.phase === 'creating' || job.progress?.stage === 'create_session') ? h('p', { key: 'uncertain' }, '会话创建结果未确认，请先检查 DSH 现有会话；不要重复执行。') : null,
         ]))),
       ])
     }

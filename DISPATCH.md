@@ -20,7 +20,11 @@ dispatch is disabled. Jobs still queued on the server are not local records yet.
 
 A DSH session is created only after the independent repository worktrees and
 required work-item materials are ready. Before that, the dialog explicitly shows
-**尚未创建 DSH 会话**. Once a session exists, **打开会话** locates it in DSH;
+**尚无可定位的 DSH 会话记录**. This means no session ID was saved; it does not
+prove that interrupted session creation had no side effects. Since 0.5.1,
+interrupted creation explicitly reports an unconfirmed result and asks you to
+inspect existing DSH sessions before taking further action. Once a session ID
+is saved, **打开会话** locates it in DSH;
 its title is `[Baton <job-id>] <project-key>`. Deleted or inaccessible sessions
 show an error inside the dialog without creating a replacement.
 

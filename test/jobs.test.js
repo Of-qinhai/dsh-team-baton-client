@@ -108,6 +108,19 @@ test('unknown prompt acceptance and restart block retries and never acknowledge 
   assert.equal(f.calls.requests.some(call => call.type === 'job.inputAck'), false)
 })
 
+test('an interrupted session creation retains uncertainty and never creates or prompts twice', async t => {
+  const f = await fixture(t)
+  f.settings.adapter.create = async () => { f.calls.creates.push(manifest.root); throw Error('rename interrupted after creation') }
+  await f.worker.tick()
+  await f.worker.tick()
+  const record = (await readLocalJobs(f.store.path))[0]
+  assert.equal(record.status, 'needs_review')
+  assert.equal(record.failure.stage, 'create_session')
+  assert.equal(record.sessionId, undefined)
+  assert.equal(f.calls.creates.length, 1)
+  assert.equal(f.calls.prompts.length, 0)
+})
+
 test('restart while executing requires review without rerunning prompt', async t => {
   const f = await fixture(t)
   await f.worker.tick()
