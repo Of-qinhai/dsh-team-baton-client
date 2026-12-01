@@ -10,6 +10,34 @@ Since 0.3.1, every dispatch request also requires an independent installation
 credential. The legacy shared room secret alone does not authorize `job.*`
 requests. Legacy room authentication and the HTTP bridge are unchanged.
 
+## Observe automatic tasks (0.5.0+)
+
+Open **自动任务** (the clock icon in the Baton toolbar) to see this device's
+claimed Feishu jobs. This is separate from the manual room inbox. The dialog
+refreshes every two seconds and shows up to 100 local records, prioritizing jobs
+that need review. History can be read even when the Baton server is offline or
+dispatch is disabled. Jobs still queued on the server are not local records yet.
+
+A DSH session is created only after the independent repository worktrees and
+required work-item materials are ready. Before that, the dialog explicitly shows
+**尚未创建 DSH 会话**. Once a session exists, **打开会话** locates it in DSH;
+its title is `[Baton <job-id>] <project-key>`. Deleted or inaccessible sessions
+show an error inside the dialog without creating a replacement.
+
+New preparation checkpoints retain the operation and repository key, including
+validation, fetch, baseline resolution and worktree creation. Failures retain
+only a safe error code (for example command timeout), not command output, remote
+URLs or raw exceptions. Feishu receives a bounded Chinese diagnostic; local
+session IDs, paths, prompt tokens and materials are excluded. Reading the task
+list never runs recovery, changes checkpoints or executes a task.
+
+`needs_review` pauses further automatic claiming and retains workspaces and
+sessions. The dialog does not retry, reset, delete or reconcile these jobs.
+Older checkpoints without diagnostics cannot reveal the original exception;
+upgrading does not reconstruct it or automatically resume the failed task.
+Do not delete checkpoints or locks to bypass this pause. An administrator must
+reconcile both server ownership and local execution before resuming dispatch.
+
 ## Configure once
 
 ### Visual configuration (0.4.0+)

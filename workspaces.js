@@ -25,12 +25,14 @@ export async function inspectRepository(path) {
   }
 }
 
-export async function prepareWorkspace({ workspaceRoot, project, jobId }) {
+export async function prepareWorkspace({ workspaceRoot, project, jobId, onProgress = async () => {} }) {
+  await onProgress({ stage: 'validate_repository' })
   if (!KEY.test(jobId ?? '')) throw new Error('invalid job identifier')
   if (!isAbsolute(workspaceRoot ?? '') || !project.repositories?.length) throw new Error('invalid workspace configuration')
   const validated = []
   const keys = new Set()
   for (const repo of project.repositories) {
+    await onProgress({ stage: 'validate_repository', repositoryKey: repo.key })
     if (!KEY.test(repo.key ?? '') || keys.has(repo.key) || !KEY.test(repo.remote ?? '') || !isAbsolute(repo.path ?? '') || typeof repo.writable !== 'boolean') throw new Error('invalid repository configuration')
     keys.add(repo.key)
     validateRef(repo.baseRef)
@@ -43,6 +45,7 @@ export async function prepareWorkspace({ workspaceRoot, project, jobId }) {
     if (!remotes.includes(repo.remote)) throw new Error('configured remote is unavailable')
     validated.push({ ...repo, source })
   }
+  await onProgress({ stage: 'create_root' })
   await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
   if ((await lstat(workspaceRoot)).isSymbolicLink()) throw new Error('managed workspace root cannot be a symlink')
   const managed = await realpath(workspaceRoot)
@@ -55,7 +58,9 @@ export async function prepareWorkspace({ workspaceRoot, project, jobId }) {
   const manifest = { root, repositories: [] }
   await writePrivateJson(join(root, 'manifest.json'), { phase: 'preparing', ...manifest })
   for (const repo of validated) {
+    await onProgress({ stage: 'fetch', repositoryKey: repo.key })
     await git(repo.source, 'fetch', '--no-tags', '--no-recurse-submodules', '--', repo.remote)
+    await onProgress({ stage: 'resolve_baseline', repositoryKey: repo.key })
     const sha = await git(repo.source, 'rev-parse', '--verify', '--end-of-options', `${repo.baseRef}^{commit}`)
     if (!/^[a-f0-9]{40,64}$/.test(sha)) throw new Error('invalid baseline commit')
     const branch = `baton/${jobId}/${repo.key}-${randomUUID().slice(0, 8)}`
@@ -63,8 +68,10 @@ export async function prepareWorkspace({ workspaceRoot, project, jobId }) {
     const entry = { key: repo.key, source: repo.source, path, remote: repo.remote, baseRef: repo.baseRef, targetRef: repo.targetRef, sha, branch, writable: repo.writable }
     manifest.repositories.push(entry)
     await writePrivateJson(join(root, 'manifest.json'), { phase: 'preparing', ...manifest })
+    await onProgress({ stage: 'create_worktree', repositoryKey: repo.key })
     await git(repo.source, 'worktree', 'add', '-b', branch, path, sha)
   }
+  await onProgress({ stage: 'verify_workspace' })
   await verifyWorkspace(manifest)
   await writePrivateJson(join(root, 'manifest.json'), { phase: 'ready', ...manifest })
   return manifest

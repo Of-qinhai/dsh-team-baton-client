@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { acquireDispatchLock, DispatchWorker, JobStore, createDshAdapter } from '../jobs.js'
+import { acquireDispatchLock, DispatchWorker, JobStore, createDshAdapter, readLocalJobs } from '../jobs.js'
 
 const job = () => ({ id: 'job-1', project: 'example', text: 'Synthetic task', workItemUrl: 'https://project.feishu.cn/sample/story/detail/123', round: 1 })
 const manifest = { root: '/private/managed/job-1', repositories: [{ key: 'app', path: '/private/managed/job-1/app', source: '/private/source', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', sha: 'a'.repeat(40), branch: 'baton/job-1/app', writable: true }] }
@@ -136,6 +136,78 @@ test('missing materials return awaiting input without creating a session', async
   await worker.tick()
   assert.equal(f.calls.prompts.length, 0)
   assert.equal(f.store.data.jobs['job-1'].status, 'awaiting_input')
+})
+
+test('local job list is read only and exposes only bounded execution metadata', async t => {
+  const f = await fixture(t)
+  assert.deepEqual(await readLocalJobs(f.store.path), [])
+  await f.worker.tick()
+  const before = await readFile(f.store.path, 'utf8')
+  const listed = await readLocalJobs(f.store.path)
+  assert.equal(listed[0].id, 'job-1')
+  assert.equal(listed[0].status, 'running')
+  assert.equal(listed[0].sessionId, 'session-private')
+  for (const field of ['text', 'materials', 'manifest', 'prompt', 'pendingUpdate', 'workItemUrl', 'worker']) assert.equal(Object.hasOwn(listed[0], field), false)
+  assert.equal(JSON.stringify(listed).includes('/private'), false)
+  assert.equal(JSON.stringify(listed).includes(f.store.data.jobs['job-1'].prompt.token), false)
+  assert.equal(await readFile(f.store.path, 'utf8'), before)
+  const legacy = { ...job(), phase: 'needs_review', status: 'needs_review' }
+  await f.store.put(legacy)
+  assert.equal((await readLocalJobs(f.store.path))[0].failure, undefined)
+})
+
+test('bounded local history retains an old paused job and filters unknown diagnostic text', async t => {
+  const f = await fixture(t)
+  const jobs = Object.fromEntries(Array.from({ length: 102 }, (_, index) => {
+    const record = { ...job(), id: `job-${index}`, status: index === 0 ? 'needs_review' : 'delivered', phase: 'delivered',
+      failure: { stage: 'fetch', repositoryKey: '/private-error', code: 'token=private-error', message: 'private-error' } }
+    return [record.id, record]
+  }))
+  await writeFile(f.store.path, JSON.stringify({ version: 1, jobs }), { mode: 0o600 })
+  const result = await readLocalJobs(f.store.path)
+  assert.equal(result.length, 100)
+  assert.equal(result[0].id, 'job-0')
+  assert.equal(result[1].id, 'job-101')
+  assert.equal(result[0].failure.code, 'operation_failed')
+  assert.equal(JSON.stringify(result).includes('private-error'), false)
+})
+
+test('preparation failures retain safe stage and code, pause claiming and never create a session', async t => {
+  const f = await fixture(t)
+  const worker = new DispatchWorker({ ...f.settings, prepare: async ({ onProgress }) => {
+    await onProgress({ stage: 'fetch', repositoryKey: 'app' })
+    throw Object.assign(Error('/private/source https://token@example.test token=private-error'), { code: 'command_timeout' })
+  } })
+  await worker.tick()
+  await worker.tick()
+  const saved = f.store.data.jobs['job-1']
+  assert.equal(saved.status, 'needs_review')
+  assert.deepEqual(saved.failure, { stage: 'fetch', repositoryKey: 'app', code: 'command_timeout' })
+  assert.deepEqual(f.calls.creates, [])
+  assert.deepEqual(f.calls.prompts, [])
+  assert.equal(f.calls.requests.filter(call => call.type === 'job.claim').length, 1)
+  const outward = f.calls.requests.find(call => call.type === 'job.update').data.text
+  assert.match(outward, /拉取远端.*超时/)
+  assert.equal(outward.includes('private'), false)
+  assert.equal(JSON.stringify(saved).includes('private-error'), false)
+  const listed = (await readLocalJobs(f.store.path))[0]
+  assert.match(listed.failure.message, /超时/)
+})
+
+test('reviewing a new round cannot inherit a previous materials failure', async t => {
+  const f = await fixture(t)
+  const previousFailure = { stage: 'read_materials', code: 'materials_unavailable' }
+  await f.store.put({ ...job(), status: 'awaiting_input', phase: 'awaiting_input', failure: previousFailure, progress: { stage: 'read_materials' } })
+  const original = f.settings.connection.request.bind(f.settings.connection)
+  f.settings.connection.request = async (type, data) => type === 'job.claim' ? { job: { ...job(), round: 2 } } : original(type, data)
+  await f.worker.tick()
+  const saved = f.store.data.jobs['job-1']
+  assert.equal(saved.round, 2)
+  assert.equal(saved.status, 'needs_review')
+  assert.equal(saved.failure.stage, 'validate_claim')
+  assert.equal(saved.failure.code, 'state_mismatch')
+  assert.equal(f.calls.requests.find(call => call.type === 'job.update').data.text.includes('资料无法读取'), false)
+  assert.deepEqual(f.calls.creates, [])
 })
 
 test('DSH adapter uses actual state/prompt/wait shapes and mandatory signals', async () => {

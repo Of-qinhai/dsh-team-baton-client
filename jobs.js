@@ -7,7 +7,58 @@ import { prepareWorkspace, publicManifest, verifyWorkspace } from './workspaces.
 const ACTIVE_PHASES = new Set(['preparing', 'creating', 'prompt_intent', 'running'])
 const STATUSES = new Set(['claimed', 'running', 'awaiting_input', 'delivered', 'failed', 'needs_review'])
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)
-const attention = 'Local execution needs review. Inspect the retained task workspace and session before continuing; no prompt was retried.'
+const attention = '本机执行需要人工检查，自动接单已暂停。请在 Baton「自动任务」中检查保留的工作区与会话；任务不会自动重跑。'
+const STAGES = {
+  validate_claim: '核对任务轮次和补充输入',
+  validate_repository: '检查仓库配置', create_root: '创建任务目录', fetch: '拉取远端',
+  resolve_baseline: '解析基准分支', create_worktree: '创建独立工作区', verify_workspace: '验证独立工作区',
+  read_materials: '读取任务资料', create_session: '创建 DSH 会话', inspect_session: '检查会话状态',
+  submit_prompt: '提交 Agent 请求', observe_result: '等待 Agent 结果',
+}
+const FAILURE_CODES = {
+  state_mismatch: '本机记录与服务端任务轮次或补充输入不一致，请人工核对。',
+  command_timeout: '命令超时，请检查网络或仓库连接。', command_failed: '命令失败，请检查 Git 权限、分支和本机环境。',
+  command_unavailable: '命令无法启动，请检查本机工具和执行环境。', command_output_limit: '命令输出超过限制。',
+  materials_unavailable: '资料无法读取，请检查 Meegle 登录、项目权限和任务链接。',
+  operation_failed: '操作未完成，具体异常未保留，请检查本机环境。',
+}
+
+function safeProgress(value) {
+  if (!Object.hasOwn(STAGES, value?.stage)) return undefined
+  return { stage: value.stage, ...(validId(value.repositoryKey) ? { repositoryKey: value.repositoryKey } : {}) }
+}
+
+function safeFailure(value) {
+  const progress = safeProgress(value)
+  if (!progress) return undefined
+  return { ...progress, code: Object.hasOwn(FAILURE_CODES, value.code) ? value.code : 'operation_failed' }
+}
+
+function failureMessage(value) {
+  const failure = safeFailure(value)
+  return failure ? `${STAGES[failure.stage]}：${FAILURE_CODES[failure.code]}` : ''
+}
+
+export async function readLocalJobs(path) {
+  let parsed
+  try { parsed = await readPrivateJson(path) } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+  if (parsed?.version !== 1 || !parsed.jobs || typeof parsed.jobs !== 'object' || Array.isArray(parsed.jobs)) throw new Error('invalid dispatch checkpoint')
+  const records = Object.entries(parsed.jobs)
+  for (const [id, record] of records) {
+    if (!validId(id) || record?.id !== id || !validId(record.project) || !STATUSES.has(record.status) || !Number.isSafeInteger(record.round) || record.round < 1) throw new Error('invalid dispatch job checkpoint')
+  }
+  return records.reverse().sort((left, right) => Number(right[1].status === 'needs_review') - Number(left[1].status === 'needs_review')).slice(0, 100).map(([, record]) => {
+    const progress = safeProgress(record.progress)
+    const failure = safeFailure(record.failure)
+    return {
+      id: record.id, project: record.project, round: record.round, status: record.status,
+      phase: [...ACTIVE_PHASES, ...STATUSES].includes(record.phase) ? record.phase : 'unknown',
+      ...(typeof record.sessionId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(record.sessionId) ? { sessionId: record.sessionId } : {}),
+      ...(progress ? { progress: { ...progress, label: STAGES[progress.stage] } } : {}),
+      ...(failure ? { failure: { ...failure, message: failureMessage(failure) } } : {}),
+    }
+  })
+}
 
 export class JobStore {
   constructor(path) {
@@ -164,7 +215,8 @@ export class DispatchWorker {
   }
 
   async review(record) {
-    return this.update({ ...record, reviewPending: false }, 'needs_review', attention)
+    record = { ...record, failure: safeFailure(record.failure ?? (record.progress ? { ...record.progress, code: 'operation_failed' } : undefined)) }
+    return this.update({ ...record, reviewPending: false }, 'needs_review', [failureMessage(record.failure), attention].filter(Boolean).join('\n'))
   }
 
   async acknowledge(record) {
@@ -197,12 +249,13 @@ export class DispatchWorker {
     }
     let input
     if (record) {
-      if (record.project !== job.project || record.workItemUrl !== job.workItemUrl || record.round + 1 !== job.round || !['awaiting_input', 'delivered', 'failed'].includes(record.status)) { await this.review({ ...record, round: job.round }); return }
+      const mismatch = { ...record, round: job.round, progress: { stage: 'validate_claim' }, failure: { stage: 'validate_claim', code: 'state_mismatch' } }
+      if (record.project !== job.project || record.workItemUrl !== job.workItemUrl || record.round + 1 !== job.round || !['awaiting_input', 'delivered', 'failed'].includes(record.status)) { await this.review(mismatch); return }
       const response = await this.#request('job.inputs', { jobId: job.id })
       const pending = response.inputs?.filter(item => item.round === job.round)
-      if (pending?.length !== 1 || !validId(pending[0].id) || typeof pending[0].text !== 'string' || Buffer.byteLength(pending[0].text) > 32 * 1024) { await this.review({ ...record, round: job.round }); return }
+      if (pending?.length !== 1 || !validId(pending[0].id) || typeof pending[0].text !== 'string' || Buffer.byteLength(pending[0].text) > 32 * 1024) { await this.review(mismatch); return }
       input = pending[0]
-      record = await this.checkpoint({ ...record, round: job.round, status: 'claimed', phase: 'claimed', input, pendingUpdate: undefined })
+      record = await this.checkpoint({ ...record, round: job.round, status: 'claimed', phase: 'claimed', input, pendingUpdate: undefined, failure: undefined, progress: { stage: 'validate_claim' } })
     } else {
       if (job.round !== 1) { await this.review({ ...job, status: 'claimed', phase: 'claimed' }); return }
       record = await this.checkpoint({ ...job, status: 'claimed', phase: 'claimed' })
@@ -211,37 +264,44 @@ export class DispatchWorker {
   }
 
   async execute(record, project, input) {
+    const progress = async value => { record = await this.checkpoint({ ...record, progress: safeProgress(value), failure: undefined }) }
     try {
-      if (record.manifest) await this.verify(record.manifest)
+      if (record.manifest) { await progress({ stage: 'verify_workspace' }); await this.verify(record.manifest) }
       else {
         record = await this.checkpoint({ ...record, phase: 'preparing' })
-        const manifest = await this.prepare({ workspaceRoot: this.configuration.workspaceRoot, project, jobId: record.id })
+        await progress({ stage: 'validate_repository' })
+        const manifest = await this.prepare({ workspaceRoot: this.configuration.workspaceRoot, project, jobId: record.id, onProgress: progress })
         record = await this.checkpoint({ ...record, manifest, publicManifest: publicManifest(manifest) })
       }
       let materials
+      await progress({ stage: 'read_materials' })
       try { materials = await this.materials({ workItemUrl: record.workItemUrl, project }) } catch {
-        await this.update(record, 'awaiting_input', 'Work-item materials unavailable. Check Meegle login/profile, project access and the detail URL; then reply to continue.')
+        record = await this.checkpoint({ ...record, failure: { stage: 'read_materials', code: 'materials_unavailable' } })
+        await this.update(record, 'awaiting_input', failureMessage(record.failure) + ' 补齐后回复任务继续。')
         return
       }
       record = await this.checkpoint({ ...record, materials })
       record = await this.update(record, 'running', 'Task workspace prepared with fixed repository baselines. Reading materials and starting the local agent.', { includeManifest: true })
       if (!record.sessionId) {
+        await progress({ stage: 'create_session' })
         record = await this.checkpoint({ ...record, phase: 'creating' })
         const created = await this.adapter.create(record.manifest.root, `[Baton ${record.id}] ${record.project}`)
         if (typeof created.sessionId !== 'string' || !created.sessionId) throw new Error('unknown session creation')
         record = await this.checkpoint({ ...record, sessionId: created.sessionId })
       }
+      await progress({ stage: 'inspect_session' })
       const state = await this.adapter.state({ sessionId: record.sessionId })
       if (state.running || state.pendingInput?.length || state.queue?.length || !Number.isSafeInteger(state.cursor)) throw new Error('session not idle')
       record = await this.checkpoint({ ...record, phase: 'prompt_intent', cursor: state.cursor, report: undefined, prompt: { requestId: randomUUID(), token: randomUUID(), text: input?.text ?? record.text, inputId: input?.id, accepted: false } })
+      await progress({ stage: 'submit_prompt' })
       const accepted = await this.adapter.prompt({ sessionId: record.sessionId, requestId: record.prompt.requestId, text: promptText(record, record.prompt.text) })
       if (accepted?.accepted !== true) throw new Error('prompt acceptance unknown')
-      record = await this.checkpoint({ ...record, phase: 'running', prompt: { ...record.prompt, accepted: true }, ackPending: input?.id })
-    } catch {
+      record = await this.checkpoint({ ...record, phase: 'running', progress: { stage: 'observe_result' }, prompt: { ...record.prompt, accepted: true }, ackPending: input?.id })
+    } catch (error) {
       if (this.stopped) return
       const durable = this.store.data.jobs[record.id]
       if (durable.pendingUpdate) throw new Error('status update pending')
-      await this.review(durable)
+      await this.review({ ...durable, failure: safeFailure({ ...durable.progress, code: error?.code }) })
       return
     }
     await this.acknowledge(record)

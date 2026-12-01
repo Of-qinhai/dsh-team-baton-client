@@ -61,6 +61,7 @@ async function fixture(run, options = {}) {
   process.env.BATON_HOME = base
   process.env.BATON_HOST_TEST_SECRET = 'test-secret-with-no-real-credentials-1234'
   const ctx = {
+    get(name) { return name === 'sessionPersistence' ? { stat: async id => options.sessionStat?.(id) } : undefined },
     effect(effect) { const dispose = effect(); if (typeof dispose === 'function') disposers.push(dispose) },
     tools: { register(tool) { tools.set(tool.name, tool); return () => {} } },
     connection: { fetch: { register(handler) { route = handler; return () => {} } } },
@@ -101,6 +102,30 @@ test('dispatch is disabled unless explicitly enabled and does not claim legacy t
   assert.deepEqual(calls.dispatch, [])
   assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, false)
 }))
+
+test('automatic jobs remain visible offline without loading or mutating worker checkpoints', () => fixture(async ({ base, panel, client }) => {
+  const path = join(base, 'jobs.json')
+  const record = { id: 'job-visible', project: 'example', round: 1, status: 'running', phase: 'running', sessionId: 'session-local', text: 'private input', materials: { text: 'private document' }, prompt: { token: 'private token' } }
+  const checkpoint = JSON.stringify({ version: 1, jobs: { [record.id]: record } })
+  await writeFile(path, checkpoint, { mode: 0o600 })
+  client.authenticated = false
+  const result = await panel({ action: 'dispatch.jobs' })
+  assert.equal(result.ok, true)
+  assert.equal(result.jobs[0].sessionId, 'session-local')
+  assert.equal(JSON.stringify(result).includes('private'), false)
+  assert.equal(await readFile(path, 'utf8'), checkpoint)
+  await writeFile(path, '{invalid', { mode: 0o600 })
+  const failed = await panel({ action: 'dispatch.jobs' })
+  assert.equal(failed.ok, false)
+  assert.match(failed.error, /自动任务记录/)
+}))
+
+test('session lookup failures return a fixed diagnostic without private backend error text', () => fixture(async ({ panel }) => {
+  const result = await panel({ action: 'session', sessionId: 'session-local' })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /无法确认会话状态/)
+  assert.equal(JSON.stringify(result).includes('private-error'), false)
+}, { sessionStat() { throw Error('/private-error/session token=private-error') } }))
 
 test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
   for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))

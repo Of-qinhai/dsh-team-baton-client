@@ -3,7 +3,18 @@ import { mkdtemp, chmod, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { loadProjects, saveProjects, readMaterials } from '../projects.js'
+import { loadProjects, readMaterials, runCommand, saveProjects } from '../projects.js'
+
+test('local command failures have safe distinct codes without stderr or command arguments', async () => {
+  for (const [command, args, options, code] of [
+    [process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { timeoutMs: 30 }, 'command_timeout'],
+    [process.execPath, ['-e', 'process.stderr.write("token=private-command"); process.exit(2)'], {}, 'command_failed'],
+    [process.execPath, ['-e', 'process.stdout.write("a".repeat(100))'], { maxBytes: 10 }, 'command_output_limit'],
+    ['/nonexistent/baton-command', [], {}, 'command_unavailable'],
+  ]) {
+    await assert.rejects(runCommand(command, args, options), error => error.code === code && !error.message.includes('private-command'))
+  }
+})
 
 export const configuration = root => ({ version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(root, 'workspaces'), projects: [{
   key: 'example', repositories: [{ key: 'app', path: root, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }],

@@ -11,6 +11,12 @@ yourself, or get your team's endpoint and shared secret from its administrator.
 
 ## Requirements
 
+Since 0.5.0, **自动任务** (the toolbar clock icon) shows locally claimed Feishu
+jobs, preparation stages and safe failure diagnostics, with **打开会话** once a
+DSH session exists. Failures before session creation say so explicitly. Jobs
+needing review pause dispatch and are never retried by upgrading. See
+[automatic task visibility](DISPATCH.md#observe-automatic-tasks-050).
+
 Since 0.4.0, **自动接单配置** in the Baton toolbar lets you configure projects,
 reuse local environment directories, inspect Git branches and select development
 baselines and delivery targets. Configure each project once, with one or more

@@ -11,7 +11,7 @@ import { isAbsolute, join } from 'node:path'
 
 import { BatonConnection, readSecret, validateServerUrl } from './connection.js'
 import { BatonStartError, LocalState, PHASE, createStarter } from './session.js'
-import { acquireDispatchLock, createDshAdapter, DispatchWorker, JobStore } from './jobs.js'
+import { acquireDispatchLock, createDshAdapter, DispatchWorker, JobStore, readLocalJobs } from './jobs.js'
 import { loadProjects } from './projects.js'
 import { createProjectSettings } from './project-settings.js'
 
@@ -401,6 +401,12 @@ export async function apply(ctx, config) {
         const body = await request.json()
         const action = body?.action
         if (action === 'snapshot') return json(panelSnapshot())
+        if (action === 'dispatch.jobs') {
+          try {
+            const jobs = await readLocalJobs(join(base, 'jobs.json'))
+            return json({ ok: true, jobs, dispatch: dispatchStatus, paused: jobs.some(job => job.status === 'needs_review') })
+          } catch { return json({ ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400) }
+        }
         if (action === 'projects.list') {
           try { return json({ ok: true, ...await projectSettings.list() }) } catch { return json({ ok: false, error: '项目配置无法读取，请检查本机私有配置文件格式与权限。' }, 400) }
         }
@@ -416,8 +422,11 @@ export async function apply(ctx, config) {
         if (action === 'session') {
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
           if (!sessionId) return json({ ok: false, error: 'sessionId is required' }, 400)
-          const persistence = ctx.get('sessionPersistence')
-          const stored = persistence ? await persistence.stat(sessionId) : undefined
+          let stored
+          try {
+            const persistence = ctx.get('sessionPersistence')
+            stored = persistence ? await persistence.stat(sessionId) : undefined
+          } catch { return json({ ok: false, error: '暂时无法确认会话状态，请稍后重试。' }, 502) }
           let exists = Boolean(stored)
           if (exists) {
             try {

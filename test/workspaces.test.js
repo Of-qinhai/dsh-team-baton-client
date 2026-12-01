@@ -66,3 +66,12 @@ test('followup verification rejects replaced or switched worktrees', async t => 
   await git(manifest.repositories[0].path, 'switch', '--detach')
   await assert.rejects(verifyWorkspace(manifest), /worktree|branch/i)
 })
+
+test('workspace preparation reports the operation before a failing baseline lookup', async t => {
+  const setup = await fixture(t)
+  const progress = []
+  const project = { ...setup.project, repositories: [{ ...setup.project.repositories[0], baseRef: 'refs/heads/missing' }] }
+  await assert.rejects(prepareWorkspace({ ...setup, project, jobId: 'job-stages', onProgress: async value => { progress.push(value) } }))
+  assert.deepEqual(progress.at(-1), { stage: 'resolve_baseline', repositoryKey: 'app' })
+  assert.ok(progress.some(value => value.stage === 'fetch'))
+})

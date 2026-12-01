@@ -179,6 +179,12 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 .bt-project-dialog .bt-dialog-body{overflow:auto;min-height:0;flex:1}
 .bt-project-dialog .bt-dialog-header,.bt-project-dialog .bt-dialog-footer{flex:none}
 .bt-project-dialog .bt-dialog-footer{flex-wrap:wrap}
+.bt-dispatch-list{list-style:none;padding:0;margin:0;display:grid;gap:12px;align-content:start}
+.bt-dispatch-job{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.bt-dispatch-head{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
+.bt-dispatch-job h3{font-size:var(--bt-text-sm);margin:0}
+.bt-dispatch-job p{margin:8px 0;color:var(--bt-muted)}
+.bt-dispatch-job .bt-form-error{margin:10px 0}
 .bt-project-form{display:grid;gap:18px;min-width:0}
 .bt-project-form fieldset{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;display:grid;gap:12px;margin:0}
 .bt-project-form legend{padding:0 6px;font-size:var(--bt-text-sm);font-weight:600}
@@ -207,6 +213,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 @media(max-width:780px){.bt-backdrop{padding:12px}.bt-shell{height:calc(100dvh - 24px);border-radius:12px}.bt-sidebar{width:150px;padding-left:7px;padding-right:7px}.bt-task-column{width:220px}.bt-page-subtitle{max-width:200px}.bt-detail-title{font-size:var(--bt-text-xl)}.bt-wordmark small{display:none}.bt-page-title{font-size:var(--bt-text-lg)}}
 @media(max-width:650px){.bt-topbar{height:58px;min-height:58px;padding:0 16px}.bt-sidebar{display:none}.bt-page-head{padding:17px 16px 0}.bt-page-subtitle{max-width:none;font-size:var(--bt-text-2xs)}.bt-page-title-row{gap:8px}.bt-page-title-row>.bt-button{padding:7px 10px}.bt-task-column{width:100%;border-right:0}.bt-detail{display:none}.bt-inbox.has-selection .bt-task-column{display:none}.bt-inbox.has-selection .bt-detail{display:flex}.bt-mobile-back{display:inline-flex}.bt-detail-inner{padding:16px 22px}.bt-detail-footer{padding:15px 22px}.bt-dialog-cover{padding:14px}.bt-dialog-body{padding:16px 20px}.bt-dialog-header{padding:20px 20px 0}.bt-dialog-footer{padding:15px 20px}.bt-two-fields{grid-template-columns:1fr}.bt-env-head{display:none}.bt-env-row{grid-template-columns:1fr;gap:4px}.bt-env-actions{justify-content:flex-start}.bt-message{margin:10px 16px 0}}
 @container(max-width:440px){.bt-sidebar{display:none}.bt-topbar{height:58px;min-height:58px;padding:0 12px;gap:8px}.bt-top-actions{gap:6px}.bt-connection,.bt-divider,.bt-wordmark small{display:none}.bt-wordmark{font-size:1rem}.bt-page-head{padding:17px 14px 0}.bt-page-title-row{gap:8px}.bt-page-title{font-size:1.0625rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bt-page-title-row>.bt-button{padding:7px 10px}.bt-page-subtitle{font-size:var(--bt-text-2xs)}.bt-tabs{gap:16px}.bt-tab{font-size:var(--bt-text-xs);white-space:nowrap}.bt-task-column{width:100%;border-right:0}.bt-detail{display:none}.bt-inbox.has-selection .bt-task-column{display:none}.bt-inbox.has-selection .bt-detail{display:flex}.bt-mobile-back{display:inline-flex}.bt-dialog-cover{padding:10px}.bt-dialog-header{padding:16px 14px 0}.bt-dialog-body{padding:14px}.bt-dialog-footer{padding:12px 14px;gap:6px}.bt-two-fields,.bt-env-row{grid-template-columns:1fr}.bt-env-head{display:none}.bt-env-actions{justify-content:flex-start}}
+@container(max-width:340px){.bt-topbar{padding:0 10px;gap:6px}.bt-wordmark{display:none}.bt-brand{gap:0}.bt-top-actions{gap:4px}}
 `
 
     const paths = {
@@ -651,6 +658,58 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       ]))
     }
 
+    function DispatchDialog({ close, locateSession }) {
+      const [snapshot, setSnapshot] = useState(null)
+      const [error, setError] = useState('')
+      const [navigationError, setNavigationError] = useState('')
+      const [loading, setLoading] = useState(true)
+      const [opening, setOpening] = useState('')
+      const mounted = useRef(false)
+      const reading = useRef(false)
+      const load = useCallback(async () => {
+        if (reading.current) return
+        reading.current = true
+        try {
+          const result = await call({ action: 'dispatch.jobs' })
+          if (mounted.current) { setSnapshot(result); setError('') }
+        } catch {
+          if (mounted.current) setError('自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。下方保留上次读取的记录。')
+        } finally { reading.current = false; if (mounted.current) setLoading(false) }
+      }, [])
+      useEffect(() => {
+        mounted.current = true
+        let timer
+        async function poll() { await load(); if (mounted.current) timer = setTimeout(poll, 2000) }
+        poll()
+        return () => { mounted.current = false; clearTimeout(timer) }
+      }, [load])
+      const labels = { claimed: '已接单', running: '执行中', awaiting_input: '等待补充', delivered: '已交付', failed: '失败', needs_review: '需要检查' }
+      const phases = { preparing: '准备工作区', creating: '创建会话', prompt_intent: '提交请求' }
+      const jobs = snapshot?.jobs ?? []
+      return h(Dialog, {
+        title: '自动任务', description: '本机已接单的飞书任务，每 2 秒刷新，最多显示 100 条；需要检查的任务优先显示。', close, wide: true,
+        footer: [h(Button, { key: 'refresh', icon: 'refresh', onClick: load }, '刷新自动任务'), h(Button, { key: 'close', onClick: close }, '关闭')],
+      }, [
+        snapshot?.paused ? h('p', { key: 'paused', className: 'bt-form-error', role: 'status' }, '自动接单已暂停：存在需要人工检查的任务。工作区与会话保留，任务不会自动重跑。') : null,
+        snapshot?.dispatch?.state === 'configuration_error' ? h('p', { key: 'configuration', className: 'bt-form-error' }, '自动接单配置无法加载，请检查「自动接单配置」和本机私有文件。') : null,
+        snapshot?.dispatch?.enabled === false ? h('p', { key: 'disabled' }, '当前未启用自动接单，仍可查看本机历史任务。') : null,
+        error || navigationError ? h('p', { key: 'error', className: 'bt-form-error', role: 'alert' }, error || navigationError) : null,
+        loading ? h('p', { key: 'loading' }, '正在读取本机自动任务…') : snapshot && !jobs.length ? h(Empty, { key: 'empty', title: '暂无本机自动任务', description: '任务被这台设备接单后显示在这里。飞书排队中的任务尚未生成本机记录。' }) : null,
+        h('ul', { key: 'jobs', className: 'bt-dispatch-list', 'aria-label': '本机自动任务' }, jobs.map(job => h('li', { key: job.id, className: 'bt-dispatch-job' }, [
+          h('div', { key: 'head', className: 'bt-dispatch-head' }, [h('h3', { key: 'id' }, job.id), h('span', { key: 'status', role: 'status' }, labels[job.status] ?? '未知状态')]),
+          h('p', { key: 'project' }, `项目 ${job.project} · 第 ${job.round} 轮`),
+          h('p', { key: 'progress' }, job.progress ? job.progress.label + (job.progress.repositoryKey ? ' · ' + job.progress.repositoryKey : '') : phases[job.phase] ?? labels[job.phase] ?? '阶段未记录'),
+          job.failure ? h('p', { key: 'failure', className: 'bt-form-error' }, job.failure.message) : job.status === 'needs_review' ? h('p', { key: 'legacy', className: 'bt-form-error' }, '此记录未保留失败原因；旧版本未记录具体异常，无法还原失败原因。') : null,
+          job.sessionId ? h(Button, { key: 'session', icon: 'arrow', busy: opening === job.id, disabled: !!opening, onClick: async () => {
+            setOpening(job.id)
+            setNavigationError('')
+            await locateSession(job.sessionId, message => { if (mounted.current) setNavigationError(message) })
+            if (mounted.current) setOpening('')
+          } }, '打开会话') : h('p', { key: 'no-session' }, '尚未创建 DSH 会话。'),
+        ]))),
+      ])
+    }
+
     function Panel({ embedded = false } = {}) {
       const isOpen = useSyncExternalStore(subscribe, openSnapshot)
       const active = embedded || isOpen
@@ -720,27 +779,28 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const connectionText = online ? '已连接' : ['connecting', 'authenticating', 'reconnecting'].includes(data?.connection?.state) ? '正在连接' : data ? '未连接' : '连接中'
       const modalClose = () => { if (!busyRef.current) { setModal(null); setRoomInput('') } }
 
-      async function revealSession(sessionId) {
+      async function revealSession(sessionId, reportError = message => setNotice({ tone: 'error', message })) {
         try {
           await openSession(sessionId)
+          setModal(null)
           setOpen(false)
         } catch {
-          setNotice({ tone: 'error', message: '会话已保留，暂时无法打开。请稍后点击“定位会话”重试。' })
+          reportError('会话已保留，暂时无法打开。请稍后重试。')
         }
       }
 
-      async function locateSession(sessionId) {
-        if (missingSessions[sessionId]) { setNotice({ tone: 'error', message: '会话已删除，无法定位。' }); return }
+      async function locateSession(sessionId, reportError = message => setNotice({ tone: 'error', message })) {
+        if (missingSessions[sessionId]) { reportError('会话已删除，无法定位。'); return }
         try {
           const result = await call({ action: 'session', sessionId })
           if (!result.exists) {
             setMissingSessions(previous => ({ ...previous, [sessionId]: true }))
-            setNotice({ tone: 'error', message: '会话已删除，无法定位。' })
+            reportError('会话已删除，无法定位。')
             return
           }
-          await revealSession(sessionId)
-        } catch (error) {
-          setNotice({ tone: 'error', message: error.message })
+          await revealSession(sessionId, reportError)
+        } catch {
+          reportError('暂时无法确认会话状态，请稍后重试。')
         }
       }
 
@@ -929,6 +989,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const renderModal = () => {
         if (!modal) return null
         const cancel = h(Button, { key: 'cancel', disabled: !!busy, onClick: modalClose }, '取消')
+        if (modal.kind === 'dispatch') return h(DispatchDialog, { close: modalClose, locateSession })
         if (modal.kind === 'projects') {
           return h(ProjectDialog, { environments: data?.environments ?? [], close: modalClose, onSaved: async result => { setModal(null); setNotice({ tone: 'success', message: result.disabledOnly ? '已保存关闭接单设置，原项目配置保留。请重载 Baton 插件生效。' : '项目配置已保存在本机。请重载 Baton 插件以应用接单设置。' }); await refresh() } })
         }
@@ -1008,7 +1069,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       }
 
       const shell = h('section', { ref, onKeyDown, className: 'bt-shell' + (embedded ? ' bt-embedded' : ''), role: embedded ? undefined : 'dialog', 'aria-modal': embedded ? undefined : true, 'aria-label': 'Baton 接力', style: { position: 'relative' } }, [
-        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'projects', label: '自动接单配置', icon: 'branch', onClick: () => setModal({ kind: 'projects' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
+        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'projects', label: '自动接单配置', icon: 'branch', onClick: () => setModal({ kind: 'projects' }) }), h(IconButton, { key: 'dispatch', label: '自动任务', icon: 'clock', onClick: () => setModal({ kind: 'dispatch' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
         h('div', { key: 'body', className: 'bt-body' }, [
           h('aside', { key: 'sidebar', className: 'bt-sidebar' + (sidebarCollapsed ? ' collapsed' : ''), 'aria-label': '协作房间' }, [
             h('div', { key: 'caption', className: 'bt-nav-heading' }, [h('span', { key: 'text', className: 'bt-nav-caption' }, 'WORKSPACE'), h(IconButton, { key: 'toggle', label: sidebarCollapsed ? '展开接力导航' : '收起接力导航', icon: 'chevron', 'aria-expanded': !sidebarCollapsed, style: { transform: sidebarCollapsed ? 'rotate(180deg)' : undefined }, onClick: () => setSidebarCollapsed(value => !value) })]),

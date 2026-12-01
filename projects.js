@@ -67,16 +67,17 @@ export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 
     const chunks = []
     let bytes = 0
     let exceeded = false
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, timeoutMs)
     child.stdout.on('data', chunk => {
       bytes += chunk.length
       if (bytes > maxBytes) { exceeded = true; child.kill('SIGKILL') } else chunks.push(chunk)
     })
     child.stderr.on('data', () => {})
-    child.on('error', () => { clearTimeout(timer); reject(new Error('local command unavailable')) })
+    child.on('error', () => { clearTimeout(timer); reject(Object.assign(new Error('local command unavailable'), { code: 'command_unavailable' })) })
     child.on('close', code => {
       clearTimeout(timer)
-      if (code !== 0 || exceeded) reject(new Error('local command failed or exceeded limits'))
+      if (code !== 0 || exceeded || timedOut) reject(Object.assign(new Error('local command failed or exceeded limits'), { code: timedOut ? 'command_timeout' : exceeded ? 'command_output_limit' : 'command_failed' }))
       else resolve(Buffer.concat(chunks).toString('utf8').trim())
     })
   })

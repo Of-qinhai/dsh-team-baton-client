@@ -37,6 +37,8 @@ const state = {
   projectSettings: { enabled: false, credentialReady: true, reloadRequired: false, configuration: { version: 1, workspaceRoot: '/example/baton-workspaces', projects: [] } },
 }
 state.local[state.tasks[3].taskId] = { taskId: state.tasks[3].taskId, phase: 'needs-review', sessionId: 'session-preview-existing', cwd: '/example/workspace/api' }
+state.dispatchJobs = []
+state.failDispatchRead = false
 const initialState = structuredClone(state)
 const brief = '请对接登录页的认证接口，并补齐关键异常状态。\n\n完成标准\n1. 登录成功后正确跳转至工作台。\n2. 密码错误、网络中断和会话过期都有明确提示。\n3. 提交前检查桌面和移动端布局。\n\n接口说明已放在项目 docs/auth.md，遇到字段不一致的地方请先记录，再和我确认。'
 let directory = '/example/workspace/web'
@@ -71,6 +73,8 @@ const server = createServer(async (request, response) => {
         Object.assign(controls, { failNextSend: false, dropNextSend: false, nonJsonNextSend: false, changeNextCwd: false, requests: [] })
       }
       if (body.connection) state.connection.state = body.connection
+      if (body.dispatchJobs) state.dispatchJobs = body.dispatchJobs
+      if (body.failDispatchRead !== undefined) state.failDispatchRead = body.failDispatchRead
       if (body.failNextSend !== undefined) controls.failNextSend = body.failNextSend
       if (body.dropNextSend !== undefined) controls.dropNextSend = body.dropNextSend
       if (body.nonJsonNextSend !== undefined) controls.nonJsonNextSend = body.nonJsonNextSend
@@ -79,6 +83,10 @@ const server = createServer(async (request, response) => {
     }
     if (request.url !== '/api/baton') return send(response, { ok: false }, 404)
     if (body.action === 'snapshot') return send(response, { ...state, tasks: state.tasks.filter(task => (task.from.userId === state.userId ? task.fromVisibility : task.toVisibility) !== 'deleted') })
+    if (body.action === 'dispatch.jobs') return state.failDispatchRead
+      ? send(response, { ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400)
+      : send(response, { ok: true, jobs: state.dispatchJobs, paused: state.dispatchJobs.some(job => job.status === 'needs_review'), dispatch: { enabled: true, state: 'ready' } })
+    if (body.action === 'session') return send(response, { ok: true, exists: body.sessionId === 'session-dispatch' || Object.values(state.local).some(record => record.sessionId === body.sessionId) })
     if (body.action === 'environments.list') return send(response, { ok: true, environments: state.environments })
     if (body.action === 'projects.list') return send(response, { ok: true, ...state.projectSettings })
     if (body.action === 'projects.inspect') {
@@ -112,7 +120,6 @@ const server = createServer(async (request, response) => {
     }
     if (state.connection.state !== 'online') return send(response, { ok: false, code: 'connection-closed', error: '接力服务暂未连接，请连接后重试。' }, 503)
     const current = state.tasks.find(item => item.taskId === body.taskId)
-    if (body.action === 'session') return send(response, { ok: true, exists: Object.values(state.local).some(record => record.sessionId === body.sessionId) })
     if (['archive', 'restore', 'delete'].includes(body.action)) {
       if (!current) return send(response, { ok: false, code: 'not_found', error: '任务不存在' }, 404)
       if (body.action === 'delete' && body.confirmed !== true) return send(response, { ok: false, code: 'invalid_request', error: '请确认永久删除' }, 400)
