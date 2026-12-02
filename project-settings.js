@@ -1,16 +1,18 @@
 import { lstat, realpath, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { loadProjects, readPrivateJson, saveProjects, validateProjects, validateWorkerToken, writePrivateJson } from './projects.js'
+import { loadProjects, readPrivateJson, saveProjects, validatePreview, validateProjects, validateWorkerToken, writePrivateJson } from './projects.js'
 import { inspectRepository } from './workspaces.js'
 
 function publicConfiguration(configuration) {
   return {
     version: 1,
     workspaceRoot: configuration.workspaceRoot,
+    maxConcurrentJobs: configuration.maxConcurrentJobs ?? 1,
     projects: configuration.projects.map(project => ({
       key: project.key,
       repositories: project.repositories.map(({ key, path, remote, baseRef, targetRef, writable }) => ({ key, path, remote, baseRef, targetRef, writable })),
       materials: { reader: 'meegle', ...(project.materials.profile ? { profile: project.materials.profile } : {}), linkedTools: project.materials.linkedTools },
+      ...(project.preview ? { preview: validatePreview(project.preview, new Set(project.repositories.map(repository => repository.key))) } : {}),
     })),
   }
 }
@@ -53,7 +55,7 @@ export function createProjectSettings({ base, projectsFile = join(base, 'project
       let credentialReady = false
       try { await resolveWorkerToken(configuration); credentialReady = true } catch {}
       return {
-        configuration: configuration ? publicConfiguration(configuration) : { version: 1, workspaceRoot: join(base, 'workspaces'), projects: [] },
+        configuration: configuration ? publicConfiguration(configuration) : { version: 1, workspaceRoot: join(base, 'workspaces'), maxConcurrentJobs: 1, projects: [] },
         enabled: settings.dispatchEnabled ?? enabled,
         credentialReady,
         reloadRequired,
@@ -81,7 +83,7 @@ export function createProjectSettings({ base, projectsFile = join(base, 'project
         try {
           configuration = publicConfiguration(validateProjects({ ...body.configuration, workerToken }))
         } catch {
-          throw new Error('请检查项目标识、仓库、完整分支引用及材料读取配置；至少需要一个项目和仓库。')
+          throw new Error('请检查并发数（1–4）、项目、仓库、分支、材料及预览配置。预览需使用允许写入的任务仓库、命令参数数组及包含预览地址的固定端口。')
         }
         configuration.workspaceRoot = await managedDirectory(configuration.workspaceRoot)
         for (const project of configuration.projects) {

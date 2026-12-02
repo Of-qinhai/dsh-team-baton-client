@@ -133,6 +133,21 @@ test('ending automatic jobs requires an active worker instead of deleting privat
   assert.equal(result.code, 'dispatch_unavailable')
 }))
 
+test('preview and result tools reject missing trusted session identity without starting work', () => fixture(async ({ panel, tools, calls }) => {
+  for (const name of ['baton_job_result', 'baton_job_preview']) {
+    assert.equal(tools.get(name)?.parameters.type, 'object')
+    const response = JSON.parse(await tools.get(name).execute({ jobId: 'job-other', sessionId: 'session-forged', round: 1, token: 'private-token', action: 'start' }, {}))
+    assert.equal(response.ok, false)
+    assert.equal(response.code, 'dispatch_unavailable')
+    assert.ok(!JSON.stringify(response).includes('private-token'))
+  }
+  const preview = await panel({ action: 'dispatch.preview.status' })
+  assert.deepEqual(preview.preview, { state: 'idle' })
+  assert.equal((await panel({ action: 'dispatch.preview.start', jobId: 'job-other' })).code, 'preview_job_unavailable')
+  assert.equal(calls.creates, 0)
+  assert.equal(calls.prompts, 0)
+}))
+
 for (const fail of [false, true]) {
   test(`automatic job removal route confirms server cancellation and sanitizes errors (${fail})`, () => fixture(async ({ panel, calls, base }) => {
     for (let attempt = 0; attempt < 20 && (await panel({ action: 'snapshot' })).dispatch.state !== 'ready'; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
@@ -146,7 +161,9 @@ for (const fail of [false, true]) {
     assert.equal(calls.prompts, 0)
     const saved = JSON.parse(await readFile(join(base, 'jobs.json'), 'utf8')).jobs['job-old']
     assert.equal(saved.status, fail ? 'needs_review' : 'cancelled')
-    assert.equal((await panel({ action: 'dispatch.jobs' })).paused, fail)
+    const snapshot = await panel({ action: 'dispatch.jobs' })
+    assert.equal(snapshot.paused, false)
+    assert.equal(snapshot.jobs.some(job => job.id === 'job-old'), fail)
   }, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
     await mkdir(base, { recursive: true })
     const configuration = { version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'removal-demo', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
@@ -162,7 +179,7 @@ for (const fail of [false, true]) {
 
 test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
   for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'], workerToken: 'x'.repeat(40) } })
+  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'], maxConcurrentJobs: 1, knownJobs: [], workerToken: 'x'.repeat(40) } })
   assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, true)
 }, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
   await mkdir(base, { recursive: true })

@@ -603,7 +603,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 
     function ProjectDialog({ environments, close, onSaved }) {
       const formId = useId()
-      const [configuration, setConfiguration] = useState({ version: 1, workspaceRoot: '', projects: [] })
+      const [configuration, setConfiguration] = useState({ version: 1, workspaceRoot: '', maxConcurrentJobs: 1, projects: [] })
       const [enabled, setEnabled] = useState(false)
       const [credentialReady, setCredentialReady] = useState(false)
       const [loading, setLoading] = useState(true)
@@ -629,7 +629,11 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         setBusy(true)
         setError('')
         try {
-          const clean = { version: 1, workspaceRoot: configuration.workspaceRoot.trim(), projects: configuration.projects.map(project => ({ key: project.key.trim(), repositories: project.repositories.map(({ key, path, remote, baseRef, targetRef, writable }) => ({ key: key.trim(), path: path.trim(), remote, baseRef, targetRef, writable })), materials: { reader: 'meegle', ...(project.materials.profile?.trim() ? { profile: project.materials.profile.trim() } : {}), linkedTools: project.materials.linkedTools.map(tool => tool.trim()).filter(Boolean) } })) }
+          const clean = { version: 1, workspaceRoot: configuration.workspaceRoot.trim(), maxConcurrentJobs: Number(configuration.maxConcurrentJobs ?? 1), projects: configuration.projects.map(project => ({ key: project.key.trim(), repositories: project.repositories.map(({ key, path, remote, baseRef, targetRef, writable }) => ({ key: key.trim(), path: path.trim(), remote, baseRef, targetRef, writable })), materials: { reader: 'meegle', ...(project.materials.profile?.trim() ? { profile: project.materials.profile.trim() } : {}), linkedTools: project.materials.linkedTools.map(tool => tool.trim()).filter(Boolean) }, ...(project.preview ? { preview: { url: project.preview.url.trim(), services: project.preview.services.map(service => {
+            let command
+            try { command = JSON.parse(service.commandText ?? JSON.stringify(service.command)) } catch { throw new Error('预览启动命令必须是 JSON 参数数组，例如 ["npm","run","dev"]。') }
+            return { repository: service.repository, port: Number(service.port), command }
+          }) } } : {}) })) }
           const result = await call({ action: 'projects.save', configuration: clean, enabled })
           onSaved(result)
         } catch (failure) { setError(failure.message) }
@@ -652,6 +656,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
           h('legend', { key: 'legend' }, '本机接单设置'),
           h('p', { key: 'registration', className: 'bt-hint', role: 'status' }, credentialReady ? '设备执行凭据已就绪，密钥不会显示或发送到配置界面。' : '设备执行凭据尚未就绪，请由管理员注册当前设备。'),
           h('label', { key: 'enabled', className: 'bt-project-check' }, [h('input', { key: 'checkbox', type: 'checkbox', name: 'dispatchEnabled', checked: enabled, disabled: !credentialReady, onChange: event => setEnabled(event.target.checked) }), '插件重载后自动接单']),
+          h(ProjectField, { key: 'concurrency', label: '同时执行任务数', hint: '每台设备 1–4 个任务；开发可以并行，固定端口预览每次只服务一个任务。' }, h('input', { name: 'maxConcurrentJobs', type: 'number', min: 1, max: 4, step: 1, required: true, value: configuration.maxConcurrentJobs ?? 1, onChange: event => setConfiguration(current => ({ ...current, maxConcurrentJobs: event.target.value })) })),
           h(ProjectField, { key: 'root', label: '任务工作区根目录', hint: '必须位于原仓库之外，任务分支与 worktree 会保留在这里供审查。' }, h('input', { required: true, value: configuration.workspaceRoot, autoCapitalize: 'none', spellCheck: false, onChange: event => setConfiguration(current => ({ ...current, workspaceRoot: event.target.value })) })),
           h(Button, { key: 'browse', icon: 'folder', onClick: async () => { try { const path = await pickDirectory(); if (path) setConfiguration(current => ({ ...current, workspaceRoot: path })) } catch (failure) { setError(failure.message) } } }, '选择任务工作区'),
         ]),
@@ -660,6 +665,24 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
           h(ProjectField, { key: 'key', label: '项目标识', hint: '与服务端授权的项目 key 一致。群和发起人授权由管理员管理。' }, h('input', { required: true, pattern: '[A-Za-z0-9_-]{1,64}', maxLength: 64, autoCapitalize: 'none', spellCheck: false, value: project.key, onChange: event => changeProject(project._id, current => ({ ...current, key: event.target.value })) })),
           ...project.repositories.map((repository, position) => h(RepositoryFields, { key: repository._id, repository, index: position, environments, busy, change: next => changeProject(project._id, current => ({ ...current, repositories: current.repositories.map(entry => entry._id === repository._id ? next : entry) })), remove: () => changeProject(project._id, current => ({ ...current, repositories: current.repositories.filter(entry => entry._id !== repository._id) })) })),
           h(Button, { key: 'add', icon: 'plus', disabled: project.repositories.length >= 20, onClick: () => changeProject(project._id, current => ({ ...current, repositories: [...current.repositories, newRepository()] })) }, '添加仓库'),
+          h('details', { key: 'preview' }, [h('summary', { key: 'summary', className: 'bt-hint' }, '本机预览设置'),
+            h('p', { key: 'hint', className: 'bt-hint' }, '使用 Auth 已允许的 localhost 地址及固定端口。预览从允许写入的任务 worktree 启动；依赖和环境配置需要在本机准备好，插件不会复制密钥或自动安装依赖。'),
+            h('label', { key: 'enabled', className: 'bt-project-check' }, [h('input', { key: 'input', type: 'checkbox', name: 'preview-enabled-' + project._id, checked: !!project.preview, onChange: event => changeProject(project._id, current => ({ ...current, preview: event.target.checked ? { url: 'http://localhost:5173/', services: [{ repository: current.repositories[0]?.key ?? '', port: 5173, command: ['npm', 'run', 'dev', '--', '--port', '5173', '--strictPort'] }] } : undefined })) }), '启用固定端口预览']),
+            project.preview ? h('div', { key: 'fields', className: 'bt-project-form' }, [
+              h(ProjectField, { key: 'url', label: '本机预览地址', hint: '保留认证白名单中的主机名、路径和端口，不自动换端口。' }, h('input', { type: 'url', name: 'preview-url-' + project._id, required: true, value: project.preview.url, spellCheck: false, autoCapitalize: 'none', onChange: event => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, url: event.target.value } })) })),
+              ...project.preview.services.map((service, position) => {
+                const update = patch => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: current.preview.services.map((entry, index) => index === position ? { ...entry, ...patch } : entry) } }))
+                return h('fieldset', { key: position }, [
+                  h('legend', { key: 'legend' }, '预览服务 ' + (position + 1)),
+                  h(ProjectField, { key: 'repository', label: '服务仓库 ' + (position + 1) }, h('select', { name: `preview-repository-${project._id}-${position}`, required: true, value: service.repository, onChange: event => update({ repository: event.target.value }) }, [h('option', { key: 'empty', value: '' }, '选择仓库'), ...project.repositories.map(repository => h('option', { key: repository._id, value: repository.key }, repository.key || '请先填写仓库标识'))])),
+                  h(ProjectField, { key: 'port', label: '固定端口 ' + (position + 1) }, h('input', { name: `preview-port-${project._id}-${position}`, type: 'number', required: true, min: 1024, max: 65535, step: 1, value: service.port, onChange: event => update({ port: event.target.value }) })),
+                  h(ProjectField, { key: 'command', label: '启动命令参数 ' + (position + 1), hint: 'JSON 字符串数组，无 shell；命令需明确使用固定端口并在占用时失败。不要填写密钥。' }, h('textarea', { name: `preview-command-${project._id}-${position}`, required: true, rows: 3, spellCheck: false, autoCapitalize: 'none', value: service.commandText ?? JSON.stringify(service.command), onChange: event => update({ commandText: event.target.value }) })),
+                  h(Button, { key: 'remove', disabled: project.preview.services.length === 1, onClick: () => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: current.preview.services.filter((entry, index) => index !== position) } })) }, '移除预览服务'),
+                ])
+              }),
+              h(Button, { key: 'add', disabled: project.preview.services.length >= 8, onClick: () => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: [...current.preview.services, { repository: current.repositories[0]?.key ?? '', port: 3000, command: ['npm', 'run', 'dev'] }] } })) }, '添加配套服务'),
+            ]) : null,
+          ]),
           h('details', { key: 'materials' }, [h('summary', { key: 'summary', className: 'bt-hint' }, '材料读取设置'),
             h('div', { key: 'fields', className: 'bt-project-fields' }, [
               h(ProjectField, { key: 'profile', label: 'Meegle profile（可选）' }, h('input', { value: project.materials.profile ?? '', autoCapitalize: 'none', spellCheck: false, onChange: event => changeProject(project._id, current => ({ ...current, materials: { ...current.materials, profile: event.target.value } })) })),
@@ -685,6 +708,9 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const [removing, setRemoving] = useState(false)
       const [removalError, setRemovalError] = useState('')
       const [completion, setCompletion] = useState('')
+      const [previewBusy, setPreviewBusy] = useState(false)
+      const [previewSwitch, setPreviewSwitch] = useState(null)
+      const previewFocus = useRef(null)
       const mounted = useRef(false)
       const reading = useRef(false)
       const load = useCallback(async () => {
@@ -707,6 +733,33 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const labels = { claimed: '已接单', running: '执行中', awaiting_input: '等待补充', delivered: '已交付', failed: '失败', needs_review: '需要检查' }
       const phases = { preparing: '准备工作区', creating: '创建会话', prompt_intent: '提交请求' }
       const jobs = snapshot?.jobs ?? []
+      const preview = snapshot?.preview ?? { state: 'idle' }
+      const previewErrors = {
+        preview_unconfigured: '请先在自动接单配置中设置本机预览地址、固定端口和启动命令。',
+        preview_readonly: '此任务保留的仓库为只读，当前配置不会改变旧任务权限，请检查任务工作区。',
+        preview_port_busy: '固定端口被其他程序占用，请手动停止该服务；插件不会结束外部进程。',
+        preview_agent_busy: 'Agent 正在使用固定端口验证，请等它释放预览。',
+        preview_busy: '已有预览占用固定端口，请刷新后确认切换。',
+        preview_changed: '当前预览已变化，请刷新后重新选择。',
+        preview_session_busy: '该任务仍在执行或等待批准，请在任务停止后验收。',
+        preview_session_unknown: '无法确认任务会话已停止，请在 DSH 检查后重试。',
+        preview_timeout: '服务未按时就绪，请检查 worktree 的环境、固定端口及启动命令。',
+      }
+      const previewOperation = async (action, job, replaceJobId) => {
+        previewFocus.current?.focus()
+        setPreviewBusy(true)
+        setNavigationError('')
+        try {
+          await call({ action, jobId: job.id, ...(replaceJobId ? { replaceJobId } : {}) })
+          if (mounted.current) { setPreviewSwitch(null); await load() }
+        } catch (error) {
+          if (mounted.current) { setPreviewSwitch(null); setNavigationError(previewErrors[error.data?.code] ?? '本机预览操作未完成，请检查工作区、依赖和启动命令。'); await load() }
+        } finally { if (mounted.current) setPreviewBusy(false) }
+      }
+      if (previewSwitch) return h(ConfirmationDialog, {
+        title: '切换本机预览', description: '固定端口每次只预览一个任务。切换会停止当前预览服务，其他任务的代码和会话会保留。', close: () => { if (!previewBusy) setPreviewSwitch(null) },
+        footer: [h(Button, { key: 'cancel', autoFocus: true, disabled: previewBusy, onClick: () => setPreviewSwitch(null) }, '取消'), h(Button, { key: 'confirm', busy: previewBusy, disabled: previewBusy, onClick: () => previewOperation('dispatch.preview.start', previewSwitch.job, previewSwitch.previousId) }, '确认切换')],
+      }, h('p', null, `从 ${previewSwitch.previousId} 切换到 ${previewSwitch.job.id}。继续使用项目配置中的固定地址和端口。`))
       const cancelRemoval = () => { setRemoval(null); setConfirmed(false); setRemovalError('') }
       if (removal) return h(ConfirmationDialog, {
         key: 'confirm', title: '结束并移除旧任务', description: '工作区和会话会保留，不会删除文件或重新运行任务。服务端确认结束后，才释放占用并移除列表记录。', close: cancelRemoval,
@@ -737,10 +790,12 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       return h(Dialog, {
         key: 'list',
         title: '自动任务', description: '本机已接单的飞书任务，每 2 秒刷新，最多显示 100 条；需要检查的任务优先显示。', close, wide: true,
-        footer: [h(Button, { key: 'refresh', icon: 'refresh', onClick: load }, '刷新自动任务'), h(Button, { key: 'close', onClick: close }, '关闭')],
+        footer: [h(Button, { key: 'refresh', ref: previewFocus, icon: 'refresh', onClick: load }, '刷新自动任务'), h(Button, { key: 'close', onClick: close }, '关闭')],
       }, [
         completion ? h('p', { key: 'completed', role: 'status' }, completion) : null,
-        snapshot?.paused ? h('p', { key: 'paused', className: 'bt-form-error', role: 'status' }, '自动接单已暂停：存在需要人工检查的任务。工作区与会话保留，任务不会自动重跑。') : null,
+        jobs.some(job => job.status === 'needs_review') ? h('p', { key: 'paused', className: 'bt-form-error', role: 'status' }, '部分任务需要人工检查，不会自动重跑；其他任务可在可用并发名额内继续。无法确认仍在运行的会话会保留其名额。') : null,
+        snapshot ? h('p', { key: 'capacity' }, `本机最多同时执行 ${snapshot.maxConcurrentJobs ?? 1} 个任务；固定端口预览每次服务一个任务。`) : null,
+        preview.state === 'starting' || preview.state === 'ready' ? h('p', { key: 'preview', role: 'status' }, `当前预览：${preview.jobId} · ${preview.mode === 'agent' ? 'Agent 验证占用' : '人工验收'} · ${preview.state === 'ready' ? '已就绪' : '启动中'}`) : preview.state === 'failed' ? h('p', { key: 'preview-error', className: 'bt-form-error', role: 'status' }, '预览服务未就绪或已退出，请检查本机环境后重新启动。') : null,
         snapshot?.dispatch?.state === 'configuration_error' ? h('p', { key: 'configuration', className: 'bt-form-error' }, '自动接单配置无法加载，请检查「自动接单配置」和本机私有文件。') : null,
         snapshot?.dispatch?.enabled === false ? h('p', { key: 'disabled' }, '当前未启用自动接单，仍可查看本机历史任务。') : null,
         error || navigationError ? h('p', { key: 'error', className: 'bt-form-error', role: 'alert' }, error || navigationError) : null,
@@ -749,7 +804,10 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
           h('div', { key: 'head', className: 'bt-dispatch-head' }, [h('h3', { key: 'id' }, job.id), h('span', { key: 'status', role: 'status' }, labels[job.status] ?? '未知状态')]),
           h('p', { key: 'project' }, `项目 ${job.project} · 第 ${job.round} 轮`),
           h('p', { key: 'progress' }, job.progress ? job.progress.label + (job.progress.repositoryKey ? ' · ' + job.progress.repositoryKey : '') : phases[job.phase] ?? labels[job.phase] ?? '阶段未记录'),
-          job.failure ? h('p', { key: 'failure', className: 'bt-form-error' }, job.failure.message) : job.status === 'needs_review' ? h('p', { key: 'legacy', className: 'bt-form-error' }, '此记录未保留失败原因；旧版本未记录具体异常，无法还原失败原因。') : null,
+          job.summary ? h('p', { key: 'summary', style: { whiteSpace: 'pre-wrap' } }, job.summary) : null,
+          job.reportPending ? h('p', { key: 'report', role: 'status' }, '状态等待上报服务端；会重试上报，不会重新执行任务。') : null,
+          job.warning ? h('p', { key: 'warning', className: 'bt-form-error', role: 'status' }, job.warning) : null,
+          job.failure ? h('p', { key: 'failure', className: 'bt-form-error' }, job.failure.message) : job.status === 'needs_review' && !job.warning ? h('p', { key: 'legacy', className: 'bt-form-error' }, '此记录未保留失败原因；旧版本未记录具体异常，无法还原失败原因。') : null,
           job.sessionId ? h(Button, { key: 'session', icon: 'arrow', busy: opening === job.id, disabled: !!opening, onClick: async () => {
             setOpening(job.id)
             setNavigationError('')
@@ -757,6 +815,22 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
             if (mounted.current) setOpening('')
           } }, '打开会话') : h('p', { key: 'no-session' }, '尚无可定位的 DSH 会话记录。'),
           !job.sessionId && (job.phase === 'creating' || job.progress?.stage === 'create_session') ? h('p', { key: 'uncertain' }, '会话创建结果未确认，请先检查 DSH 现有会话；不要重复执行。') : null,
+          job.workspaceReady ? h('div', { key: 'workspace', className: 'bt-project-line' }, [
+            h(Button, { key: 'open', icon: 'folder', disabled: previewBusy, onClick: async () => {
+              setNavigationError('')
+              try { await call({ action: 'dispatch.workspace.open', jobId: job.id }) } catch { if (mounted.current) setNavigationError('工作目录无法打开，请检查保留的任务 worktree。') }
+            } }, '打开工作目录'),
+            !['running', 'claimed', 'cancelled'].includes(job.status) ? h(Button, { key: 'preview', busy: previewBusy, disabled: previewBusy, onClick: () => {
+              if (['ready', 'starting'].includes(preview.state) && preview.jobId !== job.id) {
+                if (preview.mode === 'agent') setNavigationError(previewErrors.preview_agent_busy)
+                else setPreviewSwitch({ job, previousId: preview.jobId })
+              } else previewOperation('dispatch.preview.start', job)
+            } }, '本机验收') : null,
+          ]) : null,
+          preview.jobId === job.id && preview.state === 'ready' ? h('div', { key: 'preview-ready', className: 'bt-project-line' }, [
+            preview.url && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(preview.url) ? h('a', { key: 'link', href: preview.url, target: '_blank', rel: 'noreferrer' }, '打开本机预览') : null,
+            preview.mode !== 'agent' ? h(Button, { key: 'stop', disabled: previewBusy, onClick: () => previewOperation('dispatch.preview.stop', job) }, '停止预览') : null,
+          ]) : null,
           job.removalPending ? h('p', { key: 'pending', role: 'status' }, '结束操作等待确认，记录保留；只会重试结束确认，不会重跑业务。') : null,
           job.status === 'needs_review' ? h(Button, { key: 'remove', tone: 'danger', disabled: !!opening || removing, onClick: () => { setRemoval(job); setConfirmed(false); setRemovalError('') } }, job.removalPending ? '重试确认结束' : '结束并移除') : null,
         ]))),

@@ -38,6 +38,7 @@ const state = {
 }
 state.local[state.tasks[3].taskId] = { taskId: state.tasks[3].taskId, phase: 'needs-review', sessionId: 'session-preview-existing', cwd: '/example/workspace/api' }
 state.dispatchJobs = []
+state.dispatchPreview = { state: 'idle' }
 state.failDispatchRead = false
 const initialState = structuredClone(state)
 const brief = '请对接登录页的认证接口，并补齐关键异常状态。\n\n完成标准\n1. 登录成功后正确跳转至工作台。\n2. 密码错误、网络中断和会话过期都有明确提示。\n3. 提交前检查桌面和移动端布局。\n\n接口说明已放在项目 docs/auth.md，遇到字段不一致的地方请先记录，再和我确认。'
@@ -74,6 +75,8 @@ const server = createServer(async (request, response) => {
       }
       if (body.connection) state.connection.state = body.connection
       if (body.dispatchJobs) state.dispatchJobs = body.dispatchJobs
+      if (body.dispatchPreview) state.dispatchPreview = body.dispatchPreview
+      if (body.projectSettings) state.projectSettings = body.projectSettings
       if (body.failDispatchRead !== undefined) state.failDispatchRead = body.failDispatchRead
       if (body.failNextSend !== undefined) controls.failNextSend = body.failNextSend
       if (body.dropNextSend !== undefined) controls.dropNextSend = body.dropNextSend
@@ -85,7 +88,17 @@ const server = createServer(async (request, response) => {
     if (body.action === 'snapshot') return send(response, { ...state, tasks: state.tasks.filter(task => (task.from.userId === state.userId ? task.fromVisibility : task.toVisibility) !== 'deleted') })
     if (body.action === 'dispatch.jobs') return state.failDispatchRead
       ? send(response, { ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400)
-      : send(response, { ok: true, jobs: state.dispatchJobs, paused: state.dispatchJobs.some(job => job.status === 'needs_review'), dispatch: { enabled: true, state: 'ready' } })
+      : send(response, { ok: true, jobs: state.dispatchJobs, paused: false, maxConcurrentJobs: state.projectSettings.configuration.maxConcurrentJobs ?? 1, preview: state.dispatchPreview, dispatch: { enabled: true, state: 'ready' } })
+    if (body.action === 'dispatch.workspace.open') return send(response, { ok: true, opened: true })
+    if (body.action === 'dispatch.preview.start') {
+      if (state.dispatchPreview.jobId && state.dispatchPreview.jobId !== body.jobId && body.replaceJobId !== state.dispatchPreview.jobId) return send(response, { ok: false, code: 'preview_busy' }, 409)
+      state.dispatchPreview = { state: 'ready', jobId: body.jobId, round: 1, mode: 'human', url: 'http://localhost:5173/' }
+      return send(response, { ok: true, preview: state.dispatchPreview })
+    }
+    if (body.action === 'dispatch.preview.stop') {
+      state.dispatchPreview = { state: 'idle' }
+      return send(response, { ok: true, preview: state.dispatchPreview })
+    }
     if (body.action === 'dispatch.dismiss') {
       if (body.confirmed !== true) return send(response, { ok: false, code: 'confirmation_required' }, 400)
       const job = state.dispatchJobs.find(job => job.id === body.jobId)

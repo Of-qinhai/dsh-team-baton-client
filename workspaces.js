@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, realpath } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { runCommand, validateRef, writePrivateJson } from './projects.js'
 
 const KEY = /^[A-Za-z0-9_-]{1,80}$/
 const inside = (parent, child) => { const path = relative(parent, child); return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path) }
 const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', GCM_INTERACTIVE: 'never' })
 const git = (cwd, ...args) => runCommand('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', '-c', 'submodule.recurse=false', ...args], { cwd, env: gitEnv() })
+const repositoryOperations = new Map()
+
+async function mutateRepository(key, operation) {
+  const pending = (repositoryOperations.get(key) ?? Promise.resolve()).catch(() => {}).then(operation)
+  repositoryOperations.set(key, pending)
+  try { return await pending } finally { if (repositoryOperations.get(key) === pending) repositoryOperations.delete(key) }
+}
 
 export function publicManifest(manifest) {
   return { repositories: manifest.repositories.map(({ key, baseRef, targetRef, sha, branch, writable }) => ({ key, baseRef, targetRef, sha, branch, writable })) }
@@ -43,7 +50,8 @@ export async function prepareWorkspace({ workspaceRoot, project, jobId, onProgre
     await git(source, 'check-ref-format', repo.targetRef)
     const remotes = (await git(source, 'remote')).split('\n')
     if (!remotes.includes(repo.remote)) throw new Error('configured remote is unavailable')
-    validated.push({ ...repo, source })
+    const common = await git(source, 'rev-parse', '--git-common-dir')
+    validated.push({ ...repo, source, mutationKey: await realpath(resolve(source, common)) })
   }
   await onProgress({ stage: 'create_root' })
   await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
@@ -58,18 +66,20 @@ export async function prepareWorkspace({ workspaceRoot, project, jobId, onProgre
   const manifest = { root, repositories: [] }
   await writePrivateJson(join(root, 'manifest.json'), { phase: 'preparing', ...manifest })
   for (const repo of validated) {
-    await onProgress({ stage: 'fetch', repositoryKey: repo.key })
-    await git(repo.source, 'fetch', '--no-tags', '--no-recurse-submodules', '--', repo.remote)
-    await onProgress({ stage: 'resolve_baseline', repositoryKey: repo.key })
-    const sha = await git(repo.source, 'rev-parse', '--verify', '--end-of-options', `${repo.baseRef}^{commit}`)
-    if (!/^[a-f0-9]{40,64}$/.test(sha)) throw new Error('invalid baseline commit')
-    const branch = `baton/${jobId}/${repo.key}-${randomUUID().slice(0, 8)}`
-    const path = join(root, repo.key)
-    const entry = { key: repo.key, source: repo.source, path, remote: repo.remote, baseRef: repo.baseRef, targetRef: repo.targetRef, sha, branch, writable: repo.writable }
-    manifest.repositories.push(entry)
-    await writePrivateJson(join(root, 'manifest.json'), { phase: 'preparing', ...manifest })
-    await onProgress({ stage: 'create_worktree', repositoryKey: repo.key })
-    await git(repo.source, 'worktree', 'add', '-b', branch, path, sha)
+    await mutateRepository(repo.mutationKey, async () => {
+      await onProgress({ stage: 'fetch', repositoryKey: repo.key })
+      await git(repo.source, 'fetch', '--no-tags', '--no-recurse-submodules', '--', repo.remote)
+      await onProgress({ stage: 'resolve_baseline', repositoryKey: repo.key })
+      const sha = await git(repo.source, 'rev-parse', '--verify', '--end-of-options', `${repo.baseRef}^{commit}`)
+      if (!/^[a-f0-9]{40,64}$/.test(sha)) throw new Error('invalid baseline commit')
+      const branch = `baton/${jobId}/${repo.key}-${randomUUID().slice(0, 8)}`
+      const path = join(root, repo.key)
+      const entry = { key: repo.key, source: repo.source, path, remote: repo.remote, baseRef: repo.baseRef, targetRef: repo.targetRef, sha, branch, writable: repo.writable }
+      manifest.repositories.push(entry)
+      await writePrivateJson(join(root, 'manifest.json'), { phase: 'preparing', ...manifest })
+      await onProgress({ stage: 'create_worktree', repositoryKey: repo.key })
+      await git(repo.source, 'worktree', 'add', '-b', branch, path, sha)
+    })
   }
   await onProgress({ stage: 'verify_workspace' })
   await verifyWorkspace(manifest)

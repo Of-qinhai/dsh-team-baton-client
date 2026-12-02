@@ -12,8 +12,10 @@ import { isAbsolute, join } from 'node:path'
 import { BatonConnection, readSecret, validateServerUrl } from './connection.js'
 import { BatonStartError, LocalState, PHASE, createStarter } from './session.js'
 import { acquireDispatchLock, createDshAdapter, DispatchWorker, JobStore, readLocalJobs } from './jobs.js'
-import { loadProjects } from './projects.js'
+import { loadProjects, readPrivateJson, runCommand } from './projects.js'
 import { createProjectSettings } from './project-settings.js'
+import { PreviewManager } from './previews.js'
+import { verifyWorkspace } from './workspaces.js'
 
 export const name = 'baton'
 export const inject = ['tools', 'sessionController', 'workspaceRegistry', 'connection']
@@ -137,6 +139,7 @@ export async function apply(ctx, config) {
   let status = { state: cfg.serverUrl ? 'idle' : 'unconfigured' }
   let connection
   let dispatchWorker
+  const previews = new PreviewManager()
   let releaseDispatchLock
   let dispatchStatus = { enabled: cfg.dispatchEnabled, state: cfg.dispatchEnabled ? 'initializing' : 'disabled' }
   let disposed = false
@@ -170,6 +173,8 @@ export async function apply(ctx, config) {
     },
   }
   const starter = createStarter({ adapter, state })
+
+  const releaseIdleAgentPreview = record => previews.releaseWhenIdle(record, (args, signal) => ctx.sessionController.state(args, signal))
 
   const normalizeCode = (value) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
 
@@ -297,6 +302,7 @@ export async function apply(ctx, config) {
         if (disposed) { await releaseDispatchLock(); releaseDispatchLock = undefined; return }
         dispatchWorker = new DispatchWorker({
           connection, store, configuration, adapter: createDshAdapter(ctx),
+          onSettled: releaseIdleAgentPreview,
           onError: () => { dispatchStatus = { enabled: true, state: 'attention' } },
         })
         dispatchStatus = { enabled: true, state: 'ready' }
@@ -312,18 +318,100 @@ export async function apply(ctx, config) {
   }
 
   ctx.effect(() => {
+    const previewTimer = setInterval(() => {
+      const current = previews.snapshot()
+      releaseIdleAgentPreview(dispatchWorker?.store.data.jobs[current.jobId])
+    }, 2000)
+    previewTimer.unref?.()
     connect().catch((error) => { status = { state: 'fatal', detail: error.message } })
     return () => {
       disposed = true
+      clearInterval(previewTimer)
       dispatchWorker?.stop()
       connection?.stop()
-      Promise.resolve(dispatchWorker?.busy).then(() => releaseDispatchLock?.()).catch(() => {})
+      Promise.allSettled([dispatchWorker?.drain(), previews.dispose()]).then(() => releaseDispatchLock?.()).catch(() => {})
     }
   }, 'baton: connection')
 
   function toolError(error) {
     return JSON.stringify({ ok: false, code: error.code ?? 'internal', ...(error.taskId ? { taskId: error.taskId } : {}), error: '接力操作未完成，请在面板检查连接或投递状态；重试请复用 taskId。' })
   }
+
+  const previewMessages = {
+    preview_unconfigured: '项目尚未配置本机预览，请在自动接单配置中设置固定地址和启动命令。',
+    preview_readonly: '该任务保留的仓库为只读，不能启动会写入文件的预览服务；新配置不会改变旧任务的写入权限。',
+    preview_job_unavailable: '任务工作区尚未就绪或记录不可用，请先检查该任务。',
+    preview_session_busy: '任务仍在执行、排队或等待批准，请先等待任务停止再验收。',
+    preview_session_unknown: '无法确认任务会话已停止，请在 DSH 检查后重试。',
+    preview_busy: '已有本机预览正在使用固定端口，请明确确认切换。',
+    preview_agent_busy: 'Agent 正在使用固定端口验证，请等待它释放预览。',
+    preview_changed: '预览任务已变化，请刷新后重新选择。',
+    preview_port_busy: '固定端口被其他程序占用，请先手动停止该服务；插件不会结束外部进程。',
+    preview_start_failed: '预览启动失败，请检查 worktree 中的依赖、环境配置及启动命令。',
+    preview_timeout: '预览在限定时间内未就绪，请检查端口、启动命令和本机认证配置。',
+    preview_process_exited: '预览服务已退出，请检查本机运行环境后重新启动。',
+    preview_unavailable: '预览管理器已停止，请重载插件后重试。',
+    preview_stop_failed: '预览进程未能停止，请在本机检查后再切换。',
+    dispatch_unavailable: '自动任务执行器尚未就绪。',
+    result_forbidden: '当前会话无权操作此任务或任务轮次已变化。',
+  }
+  function previewError(error) {
+    const code = Object.hasOwn(previewMessages, error?.code) ? error.code : 'preview_job_unavailable'
+    return { ok: false, code, error: previewMessages[code] }
+  }
+  async function localJob(id) {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw Object.assign(new Error(), { code: 'preview_job_unavailable' })
+    const records = dispatchWorker?.store.data ?? await readPrivateJson(join(base, 'jobs.json')).catch(() => undefined)
+    const job = records?.jobs?.[id]
+    if (!job?.manifest || job.id !== id || job.dismissed || job.status === 'cancelled') throw Object.assign(new Error(), { code: 'preview_job_unavailable' })
+    return job
+  }
+  function toolJob(args, execution) {
+    if (!dispatchWorker || dispatchWorker.stopped) throw Object.assign(new Error(), { code: 'dispatch_unavailable' })
+    const job = dispatchWorker.store.data.jobs[args?.jobId]
+    const sessionId = execution?.agent?.session?.id
+    if (typeof sessionId !== 'string' || !job || job.sessionId !== sessionId || job.round !== args.round || !job.prompt?.token || job.prompt.token !== args.token || job.status !== 'running') throw Object.assign(new Error(), { code: 'result_forbidden' })
+    return { job, sessionId }
+  }
+  async function previewProject(job) {
+    const configuration = dispatchWorker?.configuration ?? await loadProjects(cfg.projectsFile ?? join(base, 'projects.json'))
+    const project = configuration.projects.find(project => project.key === job.project)
+    if (!project?.preview) throw Object.assign(new Error(), { code: 'preview_unconfigured' })
+    return project
+  }
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'baton_job_result',
+    description: 'Persist the outcome of the current Baton dispatched job. Requires its job ID, round and private result token from the task prompt. Only the matching DSH session may report. Delivery waits for the session to finish; never report success without validation.',
+    parameters: { type: 'object', properties: {
+      jobId: { type: 'string' }, round: { type: 'integer' }, token: { type: 'string' },
+      status: { type: 'string', enum: ['delivered', 'awaiting_input', 'failed'] }, summary: { type: 'string' },
+      sources: { type: 'array', items: { type: 'object', properties: { url: { type: 'string' }, status: { type: 'string', enum: ['read', 'unavailable'] }, reason: { type: 'string' } }, required: ['url', 'status'] } },
+    }, required: ['jobId', 'round', 'token', 'status', 'summary', 'sources'] },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, execution) {
+      try {
+        const { sessionId } = toolJob(args, execution)
+        await dispatchWorker.submitResult(args, { sessionId })
+        return JSON.stringify({ ok: true, recorded: true, message: '结果已保存在本机，会话结束后上报；这不表示飞书已送达。' })
+      } catch (error) { return JSON.stringify(previewError(error)) }
+    },
+  }), 'baton: dispatch result tool')
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'baton_job_preview',
+    description: 'Acquire or release the exclusive configured fixed-port localhost preview for the current Baton job. Use start before running browser validation; do not start configured port services through shell tools. Stop after validation. A busy preview must not be evicted; report blocked validation instead.',
+    parameters: { type: 'object', properties: { jobId: { type: 'string' }, round: { type: 'integer' }, token: { type: 'string' }, action: { type: 'string', enum: ['start', 'stop'] } }, required: ['jobId', 'round', 'token', 'action'] },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, execution) {
+      try {
+        const { job } = toolJob(args, execution)
+        if (args.action === 'start') return JSON.stringify({ ok: true, preview: await previews.start({ job, project: await previewProject(job), mode: 'agent' }) })
+        if (args.action !== 'stop' || previews.snapshot().mode !== 'agent') throw Object.assign(new Error(), { code: 'preview_changed' })
+        return JSON.stringify({ ok: true, preview: await previews.stop(job.id, job.round, 'agent') })
+      } catch (error) { return JSON.stringify(previewError(error)) }
+    },
+  }), 'baton: dispatch preview tool')
 
   ctx.effect(() => ctx.tools.register({
     name: 'team_rooms',
@@ -404,8 +492,34 @@ export async function apply(ctx, config) {
         if (action === 'dispatch.jobs') {
           try {
             const jobs = await readLocalJobs(join(base, 'jobs.json'))
-            return json({ ok: true, jobs, dispatch: dispatchStatus, paused: jobs.some(job => job.status === 'needs_review') })
+            return json({ ok: true, jobs, dispatch: dispatchStatus, preview: previews.snapshot(), maxConcurrentJobs: dispatchWorker?.configuration.maxConcurrentJobs ?? 1, paused: false })
           } catch { return json({ ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400) }
+        }
+        if (action === 'dispatch.preview.status') return json({ ok: true, preview: previews.snapshot() })
+        if (['dispatch.workspace', 'dispatch.workspace.open', 'dispatch.preview.start', 'dispatch.preview.stop'].includes(action)) {
+          try {
+            if (action === 'dispatch.preview.stop') {
+              const current = previews.snapshot()
+              if (typeof body.jobId !== 'string' || body.jobId !== current.jobId) throw Object.assign(new Error(), { code: 'preview_changed' })
+              if (current.mode === 'agent') throw Object.assign(new Error(), { code: 'preview_agent_busy' })
+              return json({ ok: true, preview: await previews.stop(body.jobId, current.round, 'human') })
+            }
+            const job = await localJob(body.jobId)
+            await verifyWorkspace(job.manifest)
+            if (action === 'dispatch.workspace') return json({ ok: true, path: job.manifest.root, repositories: job.manifest.repositories.map(({ key, path }) => ({ key, path })) })
+            if (action === 'dispatch.workspace.open') {
+              const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
+              await runCommand(command, [job.manifest.root], { timeoutMs: 5000 })
+              return json({ ok: true, opened: true })
+            }
+            if (['claimed', 'running'].includes(job.status) || ['preparing', 'creating', 'prompt_intent'].includes(job.phase)) throw Object.assign(new Error(), { code: 'preview_session_busy' })
+            if (job.sessionId) {
+              let session
+              try { session = await ctx.sessionController.state({ sessionId: job.sessionId }, new AbortController().signal) } catch { throw Object.assign(new Error(), { code: 'preview_session_unknown' }) }
+              if (session.running !== false || session.queue?.length || session.pendingInput?.length) throw Object.assign(new Error(), { code: 'preview_session_busy' })
+            }
+            return json({ ok: true, preview: await previews.start({ job, project: await previewProject(job), replaceJobId: body.replaceJobId }) })
+          } catch (error) { return json(previewError(error), 409) }
         }
         if (action === 'dispatch.dismiss') {
           if (!dispatchWorker) return json({ ok: false, code: 'dispatch_unavailable', error: '请先启用自动接单并重载插件，连接服务端后再结束任务。' }, 503)

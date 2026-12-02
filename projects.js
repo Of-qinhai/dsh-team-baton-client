@@ -20,6 +20,7 @@ export function validateWorkerToken(value) {
 
 export function validateProjects(configuration) {
   if (configuration?.version !== 1 || !isAbsolute(configuration.workspaceRoot ?? '') || !Array.isArray(configuration.projects) || !configuration.projects.length || configuration.projects.length > 20) throw new Error('projects configuration needs version 1, absolute workspaceRoot and 1–20 projects')
+  if (!Number.isInteger(configuration.maxConcurrentJobs ?? 1) || (configuration.maxConcurrentJobs ?? 1) < 1 || configuration.maxConcurrentJobs > 4) throw new Error('maxConcurrentJobs must be 1–4')
   validateWorkerToken(configuration.workerToken)
   const projects = new Set()
   for (const project of configuration.projects) {
@@ -36,8 +37,28 @@ export function validateProjects(configuration) {
     }
     if (project.materials?.reader !== 'meegle' || !Array.isArray(project.materials.linkedTools) || project.materials.linkedTools.some(tool => typeof tool !== 'string' || !/^[A-Za-z0-9_.:/-]{1,160}$/.test(tool))) throw new Error('materials needs meegle reader and explicit linkedTools array')
     if (project.materials.profile !== undefined && !isKey(project.materials.profile)) throw new Error('invalid Meegle profile')
+    if (project.preview !== undefined) {
+      validatePreview(project.preview, repositories)
+      if (project.preview.services.some(service => !project.repositories.find(repository => repository.key === service.repository)?.writable)) throw new Error('preview services need writable task repositories')
+    }
   }
   return configuration
+}
+
+export function validatePreview(preview, repositories) {
+  const invalid = () => new Error('预览需要 localhost 固定地址、已配置的仓库、独立端口和 JSON 命令参数数组。')
+  let url
+  try { url = new URL(preview?.url) } catch { throw invalid() }
+  if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password || url.search || url.hash) throw invalid()
+  if (!Array.isArray(preview.services) || !preview.services.length || preview.services.length > 8) throw invalid()
+  const ports = new Set()
+  for (const service of preview.services) {
+    if (!repositories.has(service.repository) || !Number.isInteger(service.port) || service.port < 1024 || service.port > 65535 || ports.has(service.port)) throw invalid()
+    ports.add(service.port)
+    if (!Array.isArray(service.command) || !service.command.length || service.command.length > 64 || service.command.some(argument => typeof argument !== 'string' || argument.length > 2048 || argument.includes('\0')) || !service.command[0].trim()) throw invalid()
+  }
+  if (!ports.has(Number(url.port || (url.protocol === 'https:' ? 443 : 80)))) throw invalid()
+  return { url: url.href, services: preview.services.map(({ repository, port, command }) => ({ repository, port, command: [...command] })) }
 }
 
 export async function writePrivateJson(path, value) {

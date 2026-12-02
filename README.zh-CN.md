@@ -143,7 +143,11 @@ npx --package @ohmynpm/dsh-baton baton-setup
 
 ## Agent 工具
 
-只注册三个工具：`team_rooms`、`team_task_send`、`team_tasks`。
+自动任务可在「自动接单配置」中设置每台设备同时执行 1–4 单（默认 1）。每单保持独立 worktree 和会话；「本机预览设置」沿用 Auth 已授权的固定地址与端口，每次只预览一单。「自动任务」提供打开工作目录、本机验收、确认切换和停止预览入口。Agent 验证占用期间不允许抢占；外部进程占用端口时提示处理，不会直接杀进程。依赖与运行配置需在本机准备，插件不会复制密钥文件。
+
+自动会话使用 `baton_job_result` 持久化结果，使用 `baton_job_preview` 协调固定端口验证；工具核验真实调用会话及任务轮次。会话空闲但没有有效结果时，会明确报告「结果尚未确认」。飞书可发送 `任务 <job-id> 状态` 查询进度，无须触发新一轮执行。详见 [DISPATCH.md](DISPATCH.md)。
+
+手动接力使用三个工具：`team_rooms`、`team_task_send`、`team_tasks`。
 审批入口不暴露给 Agent，远端标题、brief 和显示名不会进入当前 Agent 上下文。
 
 ## 更新

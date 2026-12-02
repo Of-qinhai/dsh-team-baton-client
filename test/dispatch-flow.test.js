@@ -83,7 +83,9 @@ test('synthetic dispatch uses real Git worktrees and host adapter through same-s
   }
   const worker = new DispatchWorker({ connection, configuration, store, adapter: createDshAdapter(ctx), materials: args => readMaterials({ ...args, run: cli }) })
   await worker.tick()
+  await worker.drain()
   await worker.tick()
+  await worker.drain()
   assert.equal(status, 'delivered')
   const pinned = JSON.stringify(calls.updates[0].manifest)
   assert.equal(pinned.includes(base), false)
@@ -91,7 +93,9 @@ test('synthetic dispatch uses real Git worktrees and host adapter through same-s
   input = { id: 'input-2', round: 2, text: 'Synthetic followup' }
   status = 'queued'
   await Promise.all([worker.tick(), worker.tick()])
+  await worker.drain()
   await worker.tick()
+  await worker.drain()
   assert.equal(status, 'delivered')
   assert.equal(calls.creates, 1)
   assert.equal(calls.prompts.length, 2)

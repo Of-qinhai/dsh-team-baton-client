@@ -172,11 +172,20 @@ project configuration, one-time `baton-projects-setup` command, exact wire contr
 completion report and restart recovery. Dispatch is disabled by default; manual
 room handoffs retain their existing approval flow.
 
+The project dialog also configures 1–4 concurrent jobs per device and an optional
+fixed-port preview. Each job keeps its worktrees and session; **本机验收** switches
+one shared localhost environment with explicit confirmation, preserving existing
+Auth ports. **打开工作目录** reveals the selected task without manually finding
+its worktree. See the shared preview section in [DISPATCH.md](DISPATCH.md).
+
 ## Agent tools
 
-Only three tools are registered: `team_rooms`, `team_task_send`, and `team_tasks`.
+Manual handoffs use `team_rooms`, `team_task_send`, and `team_tasks`.
 Approval is not exposed to the agent, and remote titles, briefs, and display names
 never enter the current Agent context.
+Dispatched sessions additionally use `baton_job_result` for durable outcomes and
+`baton_job_preview` for exclusive local validation. Both require the current job's
+private round token and verify the trusted calling session.
 
 ## Updates
 

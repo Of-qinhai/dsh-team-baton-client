@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { prepareWorkspace, verifyWorkspace, publicManifest } from '../workspaces.js'
 
 const execute = promisify(execFile)
@@ -74,4 +75,21 @@ test('workspace preparation reports the operation before a failing baseline look
   await assert.rejects(prepareWorkspace({ ...setup, project, jobId: 'job-stages', onProgress: async value => { progress.push(value) } }))
   assert.deepEqual(progress.at(-1), { stage: 'resolve_baseline', repositoryKey: 'app' })
   assert.ok(progress.some(value => value.stage === 'fetch'))
+})
+
+test('concurrent jobs serialize shared Git mutations and retain independent worktrees', async t => {
+  const setup = await fixture(t)
+  setup.project.repositories = setup.project.repositories.slice(0, 1)
+  let active = 0
+  let maximum = 0
+  const onProgress = async ({ stage }) => {
+    if (stage === 'fetch') { active++; maximum = Math.max(maximum, active); await delay(30) }
+    if (stage === 'create_worktree') active--
+  }
+  const manifests = await Promise.all(['job-concurrent-a', 'job-concurrent-b'].map(jobId => prepareWorkspace({ ...setup, jobId, onProgress })))
+  assert.equal(maximum, 1)
+  assert.equal(active, 0)
+  assert.notEqual(manifests[0].repositories[0].path, manifests[1].repositories[0].path)
+  assert.notEqual(manifests[0].repositories[0].branch, manifests[1].repositories[0].branch)
+  assert.equal(await readFile(join(setup.repo, 'tracked'), 'utf8'), 'dirty user work')
 })

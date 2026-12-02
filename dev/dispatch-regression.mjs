@@ -44,7 +44,7 @@ try {
   await check('old failures explain missing diagnostics, paused claiming and absent session', async (page, dialog) => {
     await page.request.post(base + '/__preview', { data: { dispatchJobs: [{ ...job, status: 'needs_review', phase: 'needs_review', progress: undefined }] } })
     await dialog.getByRole('button', { name: '刷新自动任务', exact: true }).click()
-    await expect(dialog.getByText(/自动接单已暂停/)).toBeVisible()
+    await expect(dialog.getByText(/部分任务需要人工检查/)).toBeVisible()
     await expect(dialog.getByText(/旧版本未记录具体异常/)).toBeVisible()
     await expect(dialog.getByText('尚无可定位的 DSH 会话记录。', { exact: true })).toBeVisible()
     await expect(dialog.getByRole('button', { name: /重试|重新执行/ })).toHaveCount(0)
@@ -125,7 +125,7 @@ try {
     await confirmation.getByLabel('我已确认该任务没有正在运行或等待批准的 Agent 操作。', { exact: true }).check()
     await confirmation.getByRole('button', { name: '确认结束并移除', exact: true }).click()
     await expect(dialog.getByText('暂无本机自动任务', { exact: true })).toBeVisible()
-    await expect(dialog.getByText(/自动接单已暂停/)).toHaveCount(0)
+    await expect(dialog.getByText(/部分任务需要人工检查/)).toHaveCount(0)
     await expect(dialog.getByRole('status').filter({ hasText: '可在飞书重新发送工作项链接' })).toBeVisible()
   })
 

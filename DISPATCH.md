@@ -35,8 +35,10 @@ URLs or raw exceptions. Feishu receives a bounded Chinese diagnostic; local
 session IDs, paths, prompt tokens and materials are excluded. Reading the task
 list never runs recovery, changes checkpoints or executes a task.
 
-`needs_review` pauses further automatic claiming and retains workspaces and
-sessions. Older checkpoints without diagnostics cannot reveal the original
+`needs_review` retains workspaces and sessions without automatically rerunning
+that task. Other jobs can use available execution slots. A reviewed or waiting
+job whose session is running, pending approval or unavailable still reserves a
+local slot. Older checkpoints without diagnostics cannot reveal the original
 exception; upgrading does not reconstruct it or automatically rerun a task.
 
 ### End an old task and start fresh (0.6.0+)
@@ -54,7 +56,7 @@ list entry only after acknowledgement. The server releases active capacity and
 URL deduplication in the same transaction. Cancellation is idempotent. A lost
 reply or interrupted local save retains the intent; reconnect/restart retries
 only cancellation confirmation with the same event ID, never a business prompt.
-Other jobs needing review still pause claiming until individually resolved.
+Other jobs needing review retain their individual records and safety reservations.
 
 Task checkpoints, repository worktrees, branches, files and DSH sessions remain
 available for audit; this action does not delete them or terminate a running
@@ -208,12 +210,84 @@ spawn argument arrays. A dirty original checkout is never switched, reset or
 used as the execution directory. Baselines and the public manifest are pinned
 for every subsequent input round; later fetches do not change them.
 
-There is one worker lock and one executing job per installation. All worktrees
+There is one worker lock per installation. **同时执行任务数** configures 1–4
+executing jobs (default 1); each has independent observation, checkpoints and a
+DSH session. Tracked background preparation prevents a slow fetch or material
+reader from delaying another task's completion reporting. Disposal drains those
+operations before releasing the worker lock. This requires the matching server
+concurrency extension. Pending
+report delivery retries the same event, never the business prompt. All worktrees
 are retained for review. The worker never automatically pushes, merges or
 cleans up. Read-only repository flags and prompt rules are **workflow guardrails,
 not an OS sandbox**; the DSH agent still needs an appropriate tool/permission
 policy. The prompt prohibits modifying original checkouts, writing read-only
 references and reading secrets, credentials or unrelated chats.
+
+## Shared fixed-port preview
+
+The concurrency, status-query and result-notification improvements in plugin
+**0.7.0** require Baton server **0.2.3+** and feishu-bro **0.2.2+**. Local preview
+supervision runs on the device. Upgrade/reload the local plugin only after
+checking existing sessions; upgrading does not silently replay interrupted work.
+
+Development runs concurrently; localhost preview is a separate, device-wide
+exclusive resource. In **自动接单配置 → 本机预览设置**, enable the preview and
+keep the exact host, port and path already allowed by your Auth provider. Choose
+each service's repository, fixed port and command argument array. For example:
+
+```json
+{
+  "maxConcurrentJobs": 2,
+  "preview": {
+    "url": "http://localhost:5173/",
+    "services": [
+      {
+        "repository": "web",
+        "port": 5173,
+        "command": ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"]
+      },
+      {
+        "repository": "api",
+        "port": 3000,
+        "command": ["npm", "run", "dev"]
+      }
+    ]
+  }
+}
+```
+
+`maxConcurrentJobs` belongs at configuration root; `preview` belongs to the
+individual project. The backend example assumes its own dev script already
+binds port 3000 and fails when occupied. Every service must use its declared
+port, without automatic fallback. Commands run without a shell, from the matching
+writable task worktree. Prepare dependencies and the project's authorized runtime settings
+locally; Baton neither copies `.env` files nor installs dependencies automatically.
+Never put tokens or other credentials in the command arguments or preview URL.
+
+In **自动任务**, use **打开工作目录** to reveal the retained task directory in
+the OS file manager, or **打开会话** for DSH. Once the task is idle, **本机验收**
+starts its configured services and waits for localhost readiness. Switching from
+another human preview requires **确认切换**; only the prior managed services are
+stopped. All worktrees and other task sessions remain intact. An unrelated
+listener causes a visible port-in-use error and is never terminated.
+
+Agents use the session-bound `baton_job_preview` tool to acquire/release the same
+fixed-port environment for validation. An Agent lease cannot be evicted by a
+human or another job. When busy, the task reports incomplete validation rather
+than waiting indefinitely or binding another port. Settling a task releases its
+Agent preview after confirming the session is idle. Pending tool approvals and
+unknown session state retain the lease; the plugin rechecks after the session
+stops. Preview ownership coordinates cooperating Agents; it is not an
+OS sandbox against arbitrary shell commands.
+
+The address always refers to this device. It is not sent to Feishu as a public
+preview. Switching changes what existing tabs at that address display; refresh
+the page and confirm the current task in Baton. Shared database/test accounts
+remain shared and must be considered when testing concurrent business changes.
+Services stop on explicit stop, switching, startup failure or normal plugin
+disposal. After an abnormal host crash, an occupied port requires local review;
+the next worker does not kill an unrecognized process. POSIX process groups are
+used to clean up launcher descendants on macOS/Linux.
 
 ## Completion and privacy
 
@@ -226,11 +300,24 @@ maxMessages:50})`. Assistant output is read only from the dispatched session's
 records, never from unrelated chats. These installed API shapes were inspected
 without reading session data or credentials.
 
-Every prompt requires a final `BATON_RESULT` JSON envelope with an unpredictable
+Agents preferentially call `baton_job_result` with job ID, round and an unpredictable
+round token. The installed tool validates the trusted calling DSH session, not a
+session ID supplied in arguments. The result is saved privately before the tool
+acknowledges it. Delivery still waits for the session to become idle. A successful
+tool call means local persistence, not that Feishu has received the notification.
+
+For compatibility, prompts retain the final `BATON_RESULT` JSON envelope with an unpredictable
 round token, exact round, status (`delivered`, `awaiting_input` or `failed`), a
 summary, and `sources:[{url,status:"read"|"unavailable",reason?}]`. The worker
 accepts a report only after the agent becomes idle. Silence/idle alone means
-`needs_review`. Pending tool input means `awaiting_input`. A delivered report
+`needs_review`, with an explicit Feishu notice that execution stopped without a
+confirmed outcome. Valid reports survive subsequent messages and truncated output.
+The installed DSH API returns newest-first records with `output.truncated`; if no
+valid result is available, the worker rereads the same cursor with a bounded
+50/100/200/400-message budget. It advances to the stopping state cursor after
+reading the window. Exhausting that budget without a result requires review,
+never replay or inferred success.
+Pending tool input means `awaiting_input`. A delivered report
 with required unread/unavailable sources becomes `awaiting_input`.
 
 Only a bounded summary (at most 4096 UTF-8 bytes) and the public manifest leave
@@ -245,6 +332,13 @@ device: checkpoints retain materials and the selected report; DSH retains its
 session history. Summary redaction is an additional guardrail, not
 a secret-detection guarantee; the agent is instructed to report no secrets.
 
+With the matching Feishu bridge/server, send `任务 <job-id> 状态`, `进度`, or
+`需要补充什么？` (or reply with that exact query). This reads authorized task
+status without creating another execution round. Queued tasks are distinguished
+from tasks waiting for input. Other supplemental text retains the explicit
+follow-up workflow. The local panel shows pending status reporting; it does not
+claim Feishu delivery before the bridge acknowledges it.
+
 ## Wire contract and recovery
 
 The existing protocol-v1 connection carries ordinary `{id,type,data}` requests
@@ -254,15 +348,19 @@ Every request below includes `workerToken` inside `data`, including retries and
 `job.list` reconciliation. The private request wrapper adds it at send time;
 durable pending-update payloads contain no authentication credential.
 
-- `job.claim {projects:[key]}` → `{job:null|{id,project,text,workItemUrl,round,source},recovery?}`; **recovery is top-level**.
+- `job.claim {projects:[key],maxConcurrentJobs:1..4,knownJobs:[id]}` → `{job:null|{id,project,text,workItemUrl,round,source},recovery?}`; **recovery is top-level**. Known active checkpoints avoid duplicate recovery; resumed queued rounds remain claimable. Omitted fields retain legacy capacity-one recovery.
 - `job.update {jobId,round,eventId,status,text,manifest?}`; the first running update includes the stored public manifest, reused exactly across rounds.
 - `job.inputs {jobId}` → `{inputs:[{id,text,round}]}`.
 - `job.inputAck {jobId,inputId}` only after definite prompt acceptance is saved.
 
-The worker uses `job.list {}` to reconcile a lost terminal-update receipt when
+The worker uses `job.list {jobId}` to reconcile a lost terminal-update receipt when
 the server has already accepted a next-round reply and rejects the old update
 as `stale_round`. It only clears the old pending update when the same job/project/
-URL is queued at exactly the next round. Existing
+URL is queued or claimed at exactly the next round. Keyed lookup verifies current
+worker ownership and project grants and is not limited to the newest 20 jobs.
+Reconciled continuation evidence is durable and consumed before prompt submission;
+an unknown recovered round instead requires review at the server's current round.
+Existing
 room/task request methods and transport authentication are unchanged. No worker
 IDs, default server allowlists or real project identities are manufactured.
 

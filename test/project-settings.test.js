@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { writePrivateJson } from '../projects.js'
+import { prepareWorkspace } from '../workspaces.js'
 
 async function fixture(run, { registered = true } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'baton-settings-'))
@@ -148,4 +149,47 @@ test('dispatch can be disabled without validating unavailable repositories or ch
   assert.equal(result.reloadRequired, true)
   assert.equal(await readFile(join(base, 'projects.json'), 'utf8'), before)
   assert.equal(JSON.parse(await readFile(join(base, 'settings.json'), 'utf8')).dispatchEnabled, false)
+}))
+
+test('concurrency and fixed-port preview survive private visual configuration saves', () => fixture(async ({ panel, configuration, base }) => {
+  configuration.maxConcurrentJobs = 2
+  configuration.projects[0].preview = { url: 'http://localhost:5173/', services: [{ repository: 'app', port: 5173, command: ['npm', 'run', 'dev', '--', '--port', '5173', '--strictPort'] }] }
+  const result = await panel({ action: 'projects.save', configuration, enabled: false })
+  assert.equal(result.ok, true)
+  assert.equal(result.configuration.maxConcurrentJobs, 2)
+  assert.deepEqual(result.configuration.projects[0].preview, configuration.projects[0].preview)
+  const loaded = await panel({ action: 'projects.list' })
+  assert.deepEqual(loaded.configuration, result.configuration)
+  const before = await readFile(join(base, 'projects.json'), 'utf8')
+  for (const mutate of [
+    value => { value.maxConcurrentJobs = 0 },
+    value => { value.maxConcurrentJobs = 5 },
+    value => { value.projects[0].preview.url = 'https://external.example.test/' },
+    value => { value.projects[0].preview.services[0].repository = 'missing' },
+    value => { value.projects[0].preview.services[0].command = 'npm run dev' },
+    value => { value.projects[0].preview.services[0].port = 3000 },
+    value => { value.projects[0].repositories[0].writable = false },
+  ]) {
+    const draft = structuredClone(configuration)
+    mutate(draft)
+    assert.equal((await panel({ action: 'projects.save', configuration: draft, enabled: false })).ok, false)
+    assert.equal(await readFile(join(base, 'projects.json'), 'utf8'), before)
+  }
+}))
+
+test('workspace actions use the retained manifest and reject preview of a running task', () => fixture(async ({ panel, configuration, base, source, git }) => {
+  git('remote', 'set-url', 'origin', source)
+  assert.equal((await panel({ action: 'projects.save', configuration, enabled: false })).ok, true)
+  const project = configuration.projects[0]
+  const manifest = await prepareWorkspace({ workspaceRoot: configuration.workspaceRoot, project, jobId: 'job-preview' })
+  const record = { id: 'job-preview', project: project.key, round: 1, status: 'delivered', phase: 'delivered', manifest }
+  await writePrivateJson(join(base, 'jobs.json'), { version: 1, jobs: { [record.id]: record } })
+  const result = await panel({ action: 'dispatch.workspace', jobId: record.id, path: '/untrusted-browser-path', command: ['untrusted-browser-command'] })
+  assert.equal(result.ok, true)
+  assert.equal(result.path, manifest.root)
+  assert.ok(!JSON.stringify(result).includes('untrusted-browser'))
+  assert.equal((await panel({ action: 'dispatch.preview.start', jobId: record.id })).code, 'preview_unconfigured')
+  await writePrivateJson(join(base, 'jobs.json'), { version: 1, jobs: { [record.id]: { ...record, status: 'running', phase: 'running' } } })
+  assert.equal((await panel({ action: 'dispatch.preview.start', jobId: record.id })).code, 'preview_session_busy')
+  assert.equal((await panel({ action: 'dispatch.preview.stop' })).code, 'preview_changed')
 }))
