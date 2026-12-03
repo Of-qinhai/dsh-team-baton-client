@@ -36,7 +36,8 @@ test('actual npm tarball excludes dispatch and local patches and resolves every 
   const directory = await mkdtemp(join(tmpdir(), 'baton-package-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const { stdout } = await execute('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', directory], { cwd: root, env: { ...process.env, NPM_CONFIG_CACHE: join(directory, 'cache') } })
-  const [packed] = JSON.parse(stdout)
+  const output = JSON.parse(stdout)
+  const packed = Array.isArray(output) ? output[0] : output[metadata.name]
   const paths = new Set(packed.files.map(entry => entry.path))
   for (const path of paths) assert.doesNotMatch(path, removed)
   for (const entry of metadata.files) {
