@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
     const API = '/api/baton'
     const CSS = `
 .bt-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.125rem;min-height:1.125rem;padding:0 .375rem;border-radius:.375rem;background:#dcece3;color:#315c48;font-size:var(--bt-text-2xs);font-weight:700;line-height:1.35}
@@ -175,33 +175,6 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 .bt-env-row{margin-bottom:6px}
 .bt-env-row input{background:var(--bt-bg);border:1px solid var(--bt-line);border-radius:.4375rem;min-height:2rem;padding:6px 8px;color:var(--bt-fg);width:100%;min-width:0;font-size:var(--bt-text-sm)}
 .bt-env-actions{display:flex;gap:2px;justify-content:flex-end}
-.bt-dialog.bt-project-dialog{width:min(760px,100%);height:min(800px,100%);display:flex;flex-direction:column;overflow:hidden}
-.bt-project-dialog .bt-dialog-body{overflow:auto;min-height:0;flex:1}
-.bt-project-dialog .bt-dialog-header,.bt-project-dialog .bt-dialog-footer{flex:none}
-.bt-project-dialog .bt-dialog-footer{flex-wrap:wrap}
-.bt-dispatch-list{list-style:none;padding:0;margin:0;display:grid;gap:12px;align-content:start}
-.bt-project-dialog:has(.bt-dispatch-list) .bt-dialog-body{align-content:start}
-.bt-dispatch-job{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;overflow-wrap:anywhere}
-.bt-dispatch-head{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
-.bt-dispatch-job h3{font-size:var(--bt-text-sm);margin:0}
-.bt-dispatch-job p{margin:8px 0;color:var(--bt-muted)}
-.bt-dispatch-job .bt-form-error{margin:10px 0}
-.bt-confirm-dialog{padding:0;color:var(--bt-fg);max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px)}
-.bt-confirm-dialog h1{margin:0;font-size:var(--bt-text-lg)}
-.bt-confirm-dialog:modal{overscroll-behavior:contain}
-.bt-confirm-dialog::backdrop{background:rgb(17 28 23 / 30%);overflow:hidden;overscroll-behavior:contain}
-.bt-project-form{display:grid;gap:18px;min-width:0}
-.bt-project-form fieldset{border:1px solid var(--bt-line);border-radius:8px;padding:14px;min-width:0;display:grid;gap:12px;margin:0}
-.bt-project-form legend{padding:0 6px;font-size:var(--bt-text-sm);font-weight:600}
-.bt-project-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
-.bt-project-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.bt-project-line .bt-field{flex:1;min-width:160px}
-.bt-project-check{display:flex;align-items:center;gap:8px;font-size:var(--bt-text-sm);line-height:1.6}
-.bt-project-check input{accent-color:var(--bt-accent);width:16px;height:16px;flex:none}
-.bt-project-form .bt-hint{margin:0;line-height:1.8;overflow-wrap:anywhere}
-.bt-project-form :user-invalid{border-color:var(--bt-danger,#b42318)}
-@container(max-width:540px){.bt-project-fields{grid-template-columns:1fr}.bt-project-form fieldset{padding:10px}}
-@media(pointer:coarse){.bt-project-form input:not([type=checkbox]),.bt-project-form select,.bt-project-form button{min-height:48px}}
 .bt-dialog-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--bt-line)}
 .bt-form-error{background:color-mix(in srgb,#b65b4c 9%,var(--bt-bg));border-radius:7px;padding:10px 12px;font-size:var(--bt-text-xs);color:var(--bt-fg);line-height:1.8}
 .bt-room-member{display:flex;align-items:center;gap:10px;padding:9px 0}
@@ -218,7 +191,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
 @media(max-width:780px){.bt-backdrop{padding:12px}.bt-shell{height:calc(100dvh - 24px);border-radius:12px}.bt-sidebar{width:150px;padding-left:7px;padding-right:7px}.bt-task-column{width:220px}.bt-page-subtitle{max-width:200px}.bt-detail-title{font-size:var(--bt-text-xl)}.bt-wordmark small{display:none}.bt-page-title{font-size:var(--bt-text-lg)}}
 @media(max-width:650px){.bt-topbar{height:58px;min-height:58px;padding:0 16px}.bt-sidebar{display:none}.bt-page-head{padding:17px 16px 0}.bt-page-subtitle{max-width:none;font-size:var(--bt-text-2xs)}.bt-page-title-row{gap:8px}.bt-page-title-row>.bt-button{padding:7px 10px}.bt-task-column{width:100%;border-right:0}.bt-detail{display:none}.bt-inbox.has-selection .bt-task-column{display:none}.bt-inbox.has-selection .bt-detail{display:flex}.bt-mobile-back{display:inline-flex}.bt-detail-inner{padding:16px 22px}.bt-detail-footer{padding:15px 22px}.bt-dialog-cover{padding:14px}.bt-dialog-body{padding:16px 20px}.bt-dialog-header{padding:20px 20px 0}.bt-dialog-footer{padding:15px 20px}.bt-two-fields{grid-template-columns:1fr}.bt-env-head{display:none}.bt-env-row{grid-template-columns:1fr;gap:4px}.bt-env-actions{justify-content:flex-start}.bt-message{margin:10px 16px 0}}
 @container(max-width:440px){.bt-sidebar{display:none}.bt-topbar{height:58px;min-height:58px;padding:0 12px;gap:8px}.bt-top-actions{gap:6px}.bt-connection,.bt-divider,.bt-wordmark small{display:none}.bt-wordmark{font-size:1rem}.bt-page-head{padding:17px 14px 0}.bt-page-title-row{gap:8px}.bt-page-title{font-size:1.0625rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bt-page-title-row>.bt-button{padding:7px 10px}.bt-page-subtitle{font-size:var(--bt-text-2xs)}.bt-tabs{gap:16px}.bt-tab{font-size:var(--bt-text-xs);white-space:nowrap}.bt-task-column{width:100%;border-right:0}.bt-detail{display:none}.bt-inbox.has-selection .bt-task-column{display:none}.bt-inbox.has-selection .bt-detail{display:flex}.bt-mobile-back{display:inline-flex}.bt-dialog-cover{padding:10px}.bt-dialog-header{padding:16px 14px 0}.bt-dialog-body{padding:14px}.bt-dialog-footer{padding:12px 14px;gap:6px}.bt-two-fields,.bt-env-row{grid-template-columns:1fr}.bt-env-head{display:none}.bt-env-actions{justify-content:flex-start}}
-@container(max-width:340px){.bt-topbar{padding:0 10px;gap:6px}.bt-wordmark{display:none}.bt-brand{gap:0}.bt-top-actions{gap:4px}}
+@container(max-width:340px){.bt-topbar{padding:0 10px;gap:6px}.bt-wordmark{display:none}.bt-brand{gap:0}.bt-top-actions{gap:4px}.bt-tabs{gap:8px}}
 `
 
     const paths = {
@@ -230,8 +203,6 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       copy: ['M9 9h11v11H9z', 'M15 5V3H3v12h2'],
       search: ['M20 20l-5-5', 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14'],
       folder: ['M3 6h6l2 2h10v12H3z'],
-      branch: ['M6 6v12', 'M6 9c0 4 12 1 12 6v3', 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6', 'M6 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4', 'M18 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],
-      clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'M12 7v5l3 2'],
       check: ['m5 12 4 4L19 6'],
       warning: ['m12 3 10 18H2z', 'M12 9v4', 'M12 16h.01'],
       send: ['m22 2-7 20-4-9-9-4z', 'M22 2 11 13'],
@@ -379,10 +350,10 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       return task.from.userId === userId ? task.fromVisibility ?? 'active' : task.toVisibility ?? 'active'
     }
 
-    function Dialog({ title, description, children, footer, close, wide = false }) {
+    function Dialog({ title, description, children, footer, close }) {
       const ref = useRef(null)
       const onKeyDown = useFocusTrap(ref, true, close)
-      return h('div', { className: 'bt-dialog-cover', onMouseDown: event => { if (event.target === event.currentTarget) close() } }, h('section', { ref, onKeyDown, className: 'bt-dialog' + (wide ? ' bt-project-dialog' : ''), role: 'dialog', 'aria-modal': true, 'aria-label': title }, [
+      return h('div', { className: 'bt-dialog-cover', onMouseDown: event => { if (event.target === event.currentTarget) close() } }, h('section', { ref, onKeyDown, className: 'bt-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': title }, [
         h('header', { key: 'h', className: 'bt-dialog-header' }, [h('div', { key: 't' }, [h('h2', { key: 'title' }, title), description ? h('p', { key: 'd' }, description) : null]), h(IconButton, { key: 'x', label: '关闭对话框', icon: 'close', onClick: close })]),
         h('div', { key: 'b', className: 'bt-dialog-body' }, children),
         h('footer', { key: 'f', className: 'bt-dialog-footer' }, footer),
@@ -410,17 +381,6 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         title: attention > 0 ? attention + ' 条待处理' : '接力',
         'aria-hidden': true,
       }, h(Icon, { name: 'inbox' }))
-    }
-
-    function ConfirmationDialog({ title, description, children, footer, close }) {
-      const ref = useRef(null)
-      const titleId = useId()
-      useEffect(() => { ref.current.showModal() }, [])
-      return h('dialog', { ref, className: 'bt-dialog bt-confirm-dialog', 'aria-labelledby': titleId, onClose: close }, [
-        h('header', { key: 'header', className: 'bt-dialog-header' }, [h('div', { key: 'text' }, [h('h1', { key: 'title', id: titleId }, title), h('p', { key: 'description' }, description)]), h(IconButton, { key: 'close', label: '关闭对话框', icon: 'close', onClick: () => ref.current.close() })]),
-        h('div', { key: 'body', className: 'bt-dialog-body' }, children),
-        h('footer', { key: 'footer', className: 'bt-dialog-footer' }, footer),
-      ])
     }
 
     class PanelBoundary extends React.Component {
@@ -537,303 +497,6 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
         rows.length === 0 ? h('p', { key: 'empty', className: 'bt-hint' }, '还没有环境。添加一个 key 和本机目录，队友才能把任务交到对应目录。') : null,
         h(Button, { key: 'add', icon: 'plus', disabled: busy || rows.length >= 20, onClick: () => setRows(current => [...current, { key: '', label: '', cwd: '' }]) }, '添加环境'),
         error ? h('div', { key: 'error', className: 'bt-form-error', role: 'alert' }, error) : null,
-      ])
-    }
-
-    function ProjectField({ label, hint, children }) {
-      const id = useId()
-      return h('div', { className: 'bt-field' }, [
-        h('label', { key: 'label', htmlFor: id }, label),
-        React.cloneElement(children, { key: 'control', id, name: id, ...(hint ? { 'aria-describedby': id + '-hint' } : {}) }),
-        hint ? h('small', { key: 'hint', id: id + '-hint' }, hint) : null,
-      ])
-    }
-
-    function RepositoryFields({ repository, index, environments, busy, change, remove }) {
-      const [inspection, setInspection] = useState(null)
-      const [reading, setReading] = useState(false)
-      const [error, setError] = useState('')
-      const mounted = useRef(true)
-      useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-      const updatePath = path => {
-        setInspection(null)
-        setError('')
-        change({ ...repository, path, remote: '', baseRef: '', targetRef: '' })
-      }
-      const inspect = async () => {
-        setReading(true)
-        setError('')
-        try {
-          const result = await call({ action: 'projects.inspect', path: repository.path.trim() })
-          if (!mounted.current) return
-          setInspection(result)
-          change({ ...repository, path: result.path, remote: result.remotes.includes(repository.remote) ? repository.remote : result.remotes.includes('origin') ? 'origin' : result.remotes.length === 1 ? result.remotes[0] : '' })
-        } catch (failure) { if (mounted.current) { setInspection(null); setError(failure.message) } }
-        finally { if (mounted.current) setReading(false) }
-      }
-      const refs = inspection?.path === repository.path ? inspection.refs : []
-      const baselines = refs.filter(ref => ref.startsWith('refs/heads/') || ref.startsWith('refs/tags/') || ref.startsWith('refs/remotes/' + repository.remote + '/'))
-      const targets = [...new Set(refs.filter(ref => ref.startsWith('refs/heads/')).concat(refs.filter(ref => ref.startsWith('refs/remotes/' + repository.remote + '/')).map(ref => 'refs/heads/' + ref.slice(('refs/remotes/' + repository.remote + '/').length))))]
-      const select = (field, options, placeholder) => h('select', { value: repository[field], required: true, onChange: event => change({ ...repository, ...(field === 'remote' ? { baseRef: '', targetRef: '' } : {}), [field]: event.target.value }) }, [
-        h('option', { key: 'empty', value: '' }, placeholder),
-        ...(repository[field] && !options.includes(repository[field]) ? [h('option', { key: 'current', value: repository[field] }, repository[field] + '（当前配置）')] : []),
-        ...options.map(value => h('option', { key: value, value }, value.replace(/^refs\/(heads|remotes|tags)\//, ''))),
-      ])
-      return h('fieldset', { disabled: busy || reading }, [
-        h('legend', { key: 'legend' }, '仓库 ' + (index + 1)),
-        h('div', { key: 'key', className: 'bt-project-fields' }, [
-          h(ProjectField, { key: 'key', label: '仓库标识', hint: '字母、数字、下划线或连字符。' }, h('input', { value: repository.key, required: true, pattern: '[A-Za-z0-9_-]{1,64}', maxLength: 64, autoCapitalize: 'none', spellCheck: false, onChange: event => change({ ...repository, key: event.target.value }) })),
-          h(ProjectField, { key: 'environment', label: '从已有工作目录选择' }, h('select', { value: environments.find(entry => entry.cwd === repository.path)?.key ?? '', onChange: event => { const environment = environments.find(entry => entry.key === event.target.value); if (environment) updatePath(environment.cwd) } }, [h('option', { key: 'custom', value: '' }, '选择已有目录，或在下方填写'), ...environments.map(entry => h('option', { key: entry.key, value: entry.key }, entry.label ?? entry.key))])),
-        ]),
-        h(ProjectField, { key: 'path', label: '本机 Git 仓库目录' }, h('input', { value: repository.path, required: true, spellCheck: false, autoCapitalize: 'none', onChange: event => updatePath(event.target.value) })),
-        h('div', { key: 'actions', className: 'bt-project-line' }, [
-          h(Button, { key: 'browse', icon: 'folder', onClick: async () => { try { const path = await pickDirectory(); if (path) updatePath(path) } catch (failure) { setError(failure.message) } } }, '选择仓库目录'),
-          h(Button, { key: 'inspect', icon: 'refresh', busy: reading, onClick: inspect }, '读取分支'),
-          h(Button, { key: 'remove', onClick: remove }, '移除仓库'),
-        ]),
-        h(ProjectField, { key: 'remote', label: '远端', hint: '读取本机已有引用，不会执行 fetch 或切换分支。' }, select('remote', inspection?.remotes ?? [], '请先读取分支')),
-        h('div', { key: 'branches', className: 'bt-project-fields' }, [
-          h(ProjectField, { key: 'base', label: '开发基准分支', hint: '每个新任务从该分支固定提交并创建独立工作区。' }, select('baseRef', baselines, '请选择基准分支')),
-          h(ProjectField, { key: 'target', label: '交付目标分支', hint: '用于审查交付，不会自动推送或合并。' }, select('targetRef', targets, '请选择交付目标')),
-        ]),
-        h('label', { key: 'writable', className: 'bt-project-check' }, [h('input', { key: 'input', name: 'writable-' + repository._id, type: 'checkbox', checked: repository.writable, onChange: event => change({ ...repository, writable: event.target.checked }) }), '允许 Agent 修改此任务工作区中的仓库']),
-        error ? h('div', { key: 'error', role: 'alert', className: 'bt-form-error' }, error) : null,
-      ])
-    }
-
-    function ProjectDialog({ environments, close, onSaved }) {
-      const formId = useId()
-      const [configuration, setConfiguration] = useState({ version: 1, workspaceRoot: '', maxConcurrentJobs: 1, projects: [] })
-      const [enabled, setEnabled] = useState(false)
-      const [credentialReady, setCredentialReady] = useState(false)
-      const [loading, setLoading] = useState(true)
-      const [busy, setBusy] = useState(false)
-      const [error, setError] = useState('')
-      const errorRef = useRef(null)
-      useEffect(() => { if (error) errorRef.current?.focus() }, [error])
-      useEffect(() => {
-        let active = true
-        call({ action: 'projects.list' }).then(result => {
-          if (!active) return
-          setConfiguration({ ...result.configuration, projects: result.configuration.projects.map(project => ({ ...project, _id: crypto.randomUUID(), repositories: project.repositories.map(repository => ({ ...repository, _id: crypto.randomUUID() })) })) })
-          setEnabled(result.enabled === true)
-          setCredentialReady(result.credentialReady)
-        }).catch(failure => { if (active) setError(failure.message) }).finally(() => { if (active) setLoading(false) })
-        return () => { active = false }
-      }, [])
-      const changeProject = (id, update) => setConfiguration(current => ({ ...current, projects: current.projects.map(project => project._id === id ? update(project) : project) }))
-      const newRepository = () => ({ _id: crypto.randomUUID(), key: '', path: '', remote: '', baseRef: '', targetRef: '', writable: true })
-      const save = async event => {
-        event.preventDefault()
-        if (busy || loading) return
-        setBusy(true)
-        setError('')
-        try {
-          const clean = { version: 1, workspaceRoot: configuration.workspaceRoot.trim(), maxConcurrentJobs: Number(configuration.maxConcurrentJobs ?? 1), projects: configuration.projects.map(project => ({ key: project.key.trim(), repositories: project.repositories.map(({ key, path, remote, baseRef, targetRef, writable }) => ({ key: key.trim(), path: path.trim(), remote, baseRef, targetRef, writable })), materials: { reader: 'meegle', ...(project.materials.profile?.trim() ? { profile: project.materials.profile.trim() } : {}), linkedTools: project.materials.linkedTools.map(tool => tool.trim()).filter(Boolean) }, ...(project.preview ? { preview: { url: project.preview.url.trim(), services: project.preview.services.map(service => {
-            let command
-            try { command = JSON.parse(service.commandText ?? JSON.stringify(service.command)) } catch { throw new Error('预览启动命令必须是 JSON 参数数组，例如 ["npm","run","dev"]。') }
-            return { repository: service.repository, port: Number(service.port), command }
-          }) } } : {}) })) }
-          const result = await call({ action: 'projects.save', configuration: clean, enabled })
-          onSaved(result)
-        } catch (failure) { setError(failure.message) }
-        finally { setBusy(false) }
-      }
-      const disable = async () => {
-        setBusy(true)
-        setError('')
-        try { onSaved(await call({ action: 'projects.disable' })) }
-        catch (failure) { setError(failure.message) }
-        finally { setBusy(false) }
-      }
-      return h(Dialog, {
-        title: '自动接单配置', wide: true, close: () => { if (!busy) close() },
-        description: '项目默认值只需配置一次。保存后重载 Baton 生效，已有任务继续使用原会话与固定基线。',
-        footer: [h(Button, { key: 'disable', disabled: busy || loading, onClick: disable }, '仅关闭接单'), h(Button, { key: 'cancel', disabled: busy, onClick: close }, '取消'), h(Button, { key: 'save', tone: 'primary', type: 'submit', form: formId, disabled: busy || loading, busy }, '保存配置')],
-      }, h('form', { id: formId, method: 'post', action: API, onSubmit: save, className: 'bt-project-form', 'aria-label': '自动接单项目配置' }, [
-        loading ? h('p', { key: 'loading', role: 'status', className: 'bt-hint' }, '正在读取本机项目配置…') : null,
-        h('fieldset', { key: 'general', disabled: busy || loading }, [
-          h('legend', { key: 'legend' }, '本机接单设置'),
-          h('p', { key: 'registration', className: 'bt-hint', role: 'status' }, credentialReady ? '设备执行凭据已就绪，密钥不会显示或发送到配置界面。' : '设备执行凭据尚未就绪，请由管理员注册当前设备。'),
-          h('label', { key: 'enabled', className: 'bt-project-check' }, [h('input', { key: 'checkbox', type: 'checkbox', name: 'dispatchEnabled', checked: enabled, disabled: !credentialReady, onChange: event => setEnabled(event.target.checked) }), '插件重载后自动接单']),
-          h(ProjectField, { key: 'concurrency', label: '同时执行任务数', hint: '每台设备 1–4 个任务；开发可以并行，固定端口预览每次只服务一个任务。' }, h('input', { name: 'maxConcurrentJobs', type: 'number', min: 1, max: 4, step: 1, required: true, value: configuration.maxConcurrentJobs ?? 1, onChange: event => setConfiguration(current => ({ ...current, maxConcurrentJobs: event.target.value })) })),
-          h(ProjectField, { key: 'root', label: '任务工作区根目录', hint: '必须位于原仓库之外，任务分支与 worktree 会保留在这里供审查。' }, h('input', { required: true, value: configuration.workspaceRoot, autoCapitalize: 'none', spellCheck: false, onChange: event => setConfiguration(current => ({ ...current, workspaceRoot: event.target.value })) })),
-          h(Button, { key: 'browse', icon: 'folder', onClick: async () => { try { const path = await pickDirectory(); if (path) setConfiguration(current => ({ ...current, workspaceRoot: path })) } catch (failure) { setError(failure.message) } } }, '选择任务工作区'),
-        ]),
-        ...configuration.projects.map((project, index) => h('fieldset', { key: project._id, disabled: busy || loading }, [
-          h('legend', { key: 'legend' }, '项目 ' + (index + 1)),
-          h(ProjectField, { key: 'key', label: '项目标识', hint: '与服务端授权的项目 key 一致。群和发起人授权由管理员管理。' }, h('input', { required: true, pattern: '[A-Za-z0-9_-]{1,64}', maxLength: 64, autoCapitalize: 'none', spellCheck: false, value: project.key, onChange: event => changeProject(project._id, current => ({ ...current, key: event.target.value })) })),
-          ...project.repositories.map((repository, position) => h(RepositoryFields, { key: repository._id, repository, index: position, environments, busy, change: next => changeProject(project._id, current => ({ ...current, repositories: current.repositories.map(entry => entry._id === repository._id ? next : entry) })), remove: () => changeProject(project._id, current => ({ ...current, repositories: current.repositories.filter(entry => entry._id !== repository._id) })) })),
-          h(Button, { key: 'add', icon: 'plus', disabled: project.repositories.length >= 20, onClick: () => changeProject(project._id, current => ({ ...current, repositories: [...current.repositories, newRepository()] })) }, '添加仓库'),
-          h('details', { key: 'preview' }, [h('summary', { key: 'summary', className: 'bt-hint' }, '本机预览设置'),
-            h('p', { key: 'hint', className: 'bt-hint' }, '使用 Auth 已允许的 localhost 地址及固定端口。预览从允许写入的任务 worktree 启动；依赖和环境配置需要在本机准备好，插件不会复制密钥或自动安装依赖。'),
-            h('label', { key: 'enabled', className: 'bt-project-check' }, [h('input', { key: 'input', type: 'checkbox', name: 'preview-enabled-' + project._id, checked: !!project.preview, onChange: event => changeProject(project._id, current => ({ ...current, preview: event.target.checked ? { url: 'http://localhost:5173/', services: [{ repository: current.repositories[0]?.key ?? '', port: 5173, command: ['npm', 'run', 'dev', '--', '--port', '5173', '--strictPort'] }] } : undefined })) }), '启用固定端口预览']),
-            project.preview ? h('div', { key: 'fields', className: 'bt-project-form' }, [
-              h(ProjectField, { key: 'url', label: '本机预览地址', hint: '保留认证白名单中的主机名、路径和端口，不自动换端口。' }, h('input', { type: 'url', name: 'preview-url-' + project._id, required: true, value: project.preview.url, spellCheck: false, autoCapitalize: 'none', onChange: event => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, url: event.target.value } })) })),
-              ...project.preview.services.map((service, position) => {
-                const update = patch => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: current.preview.services.map((entry, index) => index === position ? { ...entry, ...patch } : entry) } }))
-                return h('fieldset', { key: position }, [
-                  h('legend', { key: 'legend' }, '预览服务 ' + (position + 1)),
-                  h(ProjectField, { key: 'repository', label: '服务仓库 ' + (position + 1) }, h('select', { name: `preview-repository-${project._id}-${position}`, required: true, value: service.repository, onChange: event => update({ repository: event.target.value }) }, [h('option', { key: 'empty', value: '' }, '选择仓库'), ...project.repositories.map(repository => h('option', { key: repository._id, value: repository.key }, repository.key || '请先填写仓库标识'))])),
-                  h(ProjectField, { key: 'port', label: '固定端口 ' + (position + 1) }, h('input', { name: `preview-port-${project._id}-${position}`, type: 'number', required: true, min: 1024, max: 65535, step: 1, value: service.port, onChange: event => update({ port: event.target.value }) })),
-                  h(ProjectField, { key: 'command', label: '启动命令参数 ' + (position + 1), hint: 'JSON 字符串数组，无 shell；命令需明确使用固定端口并在占用时失败。不要填写密钥。' }, h('textarea', { name: `preview-command-${project._id}-${position}`, required: true, rows: 3, spellCheck: false, autoCapitalize: 'none', value: service.commandText ?? JSON.stringify(service.command), onChange: event => update({ commandText: event.target.value }) })),
-                  h(Button, { key: 'remove', disabled: project.preview.services.length === 1, onClick: () => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: current.preview.services.filter((entry, index) => index !== position) } })) }, '移除预览服务'),
-                ])
-              }),
-              h(Button, { key: 'add', disabled: project.preview.services.length >= 8, onClick: () => changeProject(project._id, current => ({ ...current, preview: { ...current.preview, services: [...current.preview.services, { repository: current.repositories[0]?.key ?? '', port: 3000, command: ['npm', 'run', 'dev'] }] } })) }, '添加配套服务'),
-            ]) : null,
-          ]),
-          h('details', { key: 'materials' }, [h('summary', { key: 'summary', className: 'bt-hint' }, '材料读取设置'),
-            h('div', { key: 'fields', className: 'bt-project-fields' }, [
-              h(ProjectField, { key: 'profile', label: 'Meegle profile（可选）' }, h('input', { value: project.materials.profile ?? '', autoCapitalize: 'none', spellCheck: false, onChange: event => changeProject(project._id, current => ({ ...current, materials: { ...current.materials, profile: event.target.value } })) })),
-              h(ProjectField, { key: 'tools', label: 'PRD / 设计稿读取工具（可选）', hint: '填写 Agent 可用的工具名，用英文逗号分隔。' }, h('input', { value: project.materials.linkedTools.join(','), autoCapitalize: 'none', spellCheck: false, onChange: event => changeProject(project._id, current => ({ ...current, materials: { ...current.materials, linkedTools: event.target.value.split(',') } })) })),
-            ]),
-          ]),
-          h(Button, { key: 'remove', onClick: () => setConfiguration(current => ({ ...current, projects: current.projects.filter(entry => entry._id !== project._id) })) }, '移除项目'),
-        ])),
-        configuration.projects.length === 0 && !loading ? h('p', { key: 'empty', className: 'bt-hint' }, '还没有项目。添加项目后，选择仓库并明确开发基准与交付目标。') : null,
-        h(Button, { key: 'add', icon: 'plus', disabled: busy || loading || configuration.projects.length >= 20, onClick: () => setConfiguration(current => ({ ...current, projects: [...current.projects, { _id: crypto.randomUUID(), key: '', repositories: [newRepository()], materials: { reader: 'meegle', linkedTools: [] } }] })) }, '添加项目'),
-        error ? h('div', { key: 'error', ref: errorRef, tabIndex: -1, role: 'alert', className: 'bt-form-error' }, error) : null,
-      ]))
-    }
-
-    function DispatchDialog({ close, locateSession }) {
-      const [snapshot, setSnapshot] = useState(null)
-      const [error, setError] = useState('')
-      const [navigationError, setNavigationError] = useState('')
-      const [loading, setLoading] = useState(true)
-      const [opening, setOpening] = useState('')
-      const [removal, setRemoval] = useState(null)
-      const [confirmed, setConfirmed] = useState(false)
-      const [removing, setRemoving] = useState(false)
-      const [removalError, setRemovalError] = useState('')
-      const [completion, setCompletion] = useState('')
-      const [previewBusy, setPreviewBusy] = useState(false)
-      const [previewSwitch, setPreviewSwitch] = useState(null)
-      const previewFocus = useRef(null)
-      const mounted = useRef(false)
-      const reading = useRef(false)
-      const load = useCallback(async () => {
-        if (reading.current) return
-        reading.current = true
-        try {
-          const result = await call({ action: 'dispatch.jobs' })
-          if (mounted.current) { setSnapshot(result); setError('') }
-        } catch {
-          if (mounted.current) setError('自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。下方保留上次读取的记录。')
-        } finally { reading.current = false; if (mounted.current) setLoading(false) }
-      }, [])
-      useEffect(() => {
-        mounted.current = true
-        let timer
-        async function poll() { await load(); if (mounted.current) timer = setTimeout(poll, 2000) }
-        poll()
-        return () => { mounted.current = false; clearTimeout(timer) }
-      }, [load])
-      const labels = { claimed: '已接单', running: '执行中', awaiting_input: '等待补充', delivered: '已交付', failed: '失败', needs_review: '需要检查' }
-      const phases = { preparing: '准备工作区', creating: '创建会话', prompt_intent: '提交请求' }
-      const jobs = snapshot?.jobs ?? []
-      const preview = snapshot?.preview ?? { state: 'idle' }
-      const previewErrors = {
-        preview_unconfigured: '请先在自动接单配置中设置本机预览地址、固定端口和启动命令。',
-        preview_readonly: '此任务保留的仓库为只读，当前配置不会改变旧任务权限，请检查任务工作区。',
-        preview_port_busy: '固定端口被其他程序占用，请手动停止该服务；插件不会结束外部进程。',
-        preview_agent_busy: 'Agent 正在使用固定端口验证，请等它释放预览。',
-        preview_busy: '已有预览占用固定端口，请刷新后确认切换。',
-        preview_changed: '当前预览已变化，请刷新后重新选择。',
-        preview_session_busy: '该任务仍在执行或等待批准，请在任务停止后验收。',
-        preview_session_unknown: '无法确认任务会话已停止，请在 DSH 检查后重试。',
-        preview_timeout: '服务未按时就绪，请检查 worktree 的环境、固定端口及启动命令。',
-      }
-      const previewOperation = async (action, job, replaceJobId) => {
-        previewFocus.current?.focus()
-        setPreviewBusy(true)
-        setNavigationError('')
-        try {
-          await call({ action, jobId: job.id, ...(replaceJobId ? { replaceJobId } : {}) })
-          if (mounted.current) { setPreviewSwitch(null); await load() }
-        } catch (error) {
-          if (mounted.current) { setPreviewSwitch(null); setNavigationError(previewErrors[error.data?.code] ?? '本机预览操作未完成，请检查工作区、依赖和启动命令。'); await load() }
-        } finally { if (mounted.current) setPreviewBusy(false) }
-      }
-      if (previewSwitch) return h(ConfirmationDialog, {
-        title: '切换本机预览', description: '固定端口每次只预览一个任务。切换会停止当前预览服务，其他任务的代码和会话会保留。', close: () => { if (!previewBusy) setPreviewSwitch(null) },
-        footer: [h(Button, { key: 'cancel', autoFocus: true, disabled: previewBusy, onClick: () => setPreviewSwitch(null) }, '取消'), h(Button, { key: 'confirm', busy: previewBusy, disabled: previewBusy, onClick: () => previewOperation('dispatch.preview.start', previewSwitch.job, previewSwitch.previousId) }, '确认切换')],
-      }, h('p', null, `从 ${previewSwitch.previousId} 切换到 ${previewSwitch.job.id}。继续使用项目配置中的固定地址和端口。`))
-      const cancelRemoval = () => { setRemoval(null); setConfirmed(false); setRemovalError('') }
-      if (removal) return h(ConfirmationDialog, {
-        key: 'confirm', title: '结束并移除旧任务', description: '工作区和会话会保留，不会删除文件或重新运行任务。服务端确认结束后，才释放占用并移除列表记录。', close: cancelRemoval,
-        footer: [h(Button, { key: 'cancel', autoFocus: true, disabled: removing, onClick: cancelRemoval }, '取消'), h(Button, { key: 'confirm', tone: 'danger', busy: removing, disabled: !confirmed || removing, onClick: async () => {
-          setRemoving(true)
-          setRemovalError('')
-          try {
-            await call({ action: 'dispatch.dismiss', jobId: removal.id, confirmed: true })
-            if (mounted.current) { cancelRemoval(); setCompletion('旧任务已结束并移除。可在飞书重新发送工作项链接并 @ 机器人，以新任务重新开始。'); await load() }
-          } catch (error) {
-            const messages = {
-              session_busy: '会话仍在运行、排队或等待批准，请先在 DSH 中停止该任务。',
-              session_unavailable: '无法确认会话已停止，任务记录保留，请检查 DSH 会话后重试。',
-              dispatch_busy: '插件正在处理任务状态，请稍后再试。',
-              dispatch_offline: '结束任务需要连接服务端，请连接后重试。',
-              dispatch_unavailable: '请先启用自动接单并重载插件，连接服务端后再结束任务。',
-              invalid_job: '当前任务状态已变化，请取消并刷新列表后检查。',
-            }
-            if (mounted.current) setRemovalError(Object.hasOwn(messages, error.data?.code) ? messages[error.data.code] : '结束结果尚未确认，任务记录保留。请检查连接与服务端版本，稍后重试确认。')
-          } finally { if (mounted.current) setRemoving(false) }
-        } }, '确认结束并移除')],
-      }, [
-        h('p', { key: 'job' }, `${removal.id} · ${removal.project} · 第 ${removal.round} 轮`),
-        h('p', { key: 'help' }, '如果已有 DSH 会话，请先停止执行并清空待批准操作。没有保存会话 ID，也可能在创建中断前产生过会话，请先检查。结束后请重新发送链接，不要回复旧任务消息。'),
-        h('label', { key: 'confirmation', className: 'bt-project-check' }, [h('input', { key: 'checkbox', type: 'checkbox', checked: confirmed, disabled: removing, onChange: event => setConfirmed(event.target.checked) }), '我已确认该任务没有正在运行或等待批准的 Agent 操作。']),
-        removalError ? h('p', { key: 'error', role: 'alert', className: 'bt-form-error' }, removalError) : null,
-      ])
-      return h(Dialog, {
-        key: 'list',
-        title: '自动任务', description: '本机已接单的飞书任务，每 2 秒刷新，最多显示 100 条；需要检查的任务优先显示。', close, wide: true,
-        footer: [h(Button, { key: 'refresh', ref: previewFocus, icon: 'refresh', onClick: load }, '刷新自动任务'), h(Button, { key: 'close', onClick: close }, '关闭')],
-      }, [
-        completion ? h('p', { key: 'completed', role: 'status' }, completion) : null,
-        jobs.some(job => job.status === 'needs_review') ? h('p', { key: 'paused', className: 'bt-form-error', role: 'status' }, '部分任务需要人工检查，不会自动重跑；其他任务可在可用并发名额内继续。无法确认仍在运行的会话会保留其名额。') : null,
-        snapshot ? h('p', { key: 'capacity' }, `本机最多同时执行 ${snapshot.maxConcurrentJobs ?? 1} 个任务；固定端口预览每次服务一个任务。`) : null,
-        preview.state === 'starting' || preview.state === 'ready' ? h('p', { key: 'preview', role: 'status' }, `当前预览：${preview.jobId} · ${preview.mode === 'agent' ? 'Agent 验证占用' : '人工验收'} · ${preview.state === 'ready' ? '已就绪' : '启动中'}`) : preview.state === 'failed' ? h('p', { key: 'preview-error', className: 'bt-form-error', role: 'status' }, '预览服务未就绪或已退出，请检查本机环境后重新启动。') : null,
-        snapshot?.dispatch?.state === 'configuration_error' ? h('p', { key: 'configuration', className: 'bt-form-error' }, '自动接单配置无法加载，请检查「自动接单配置」和本机私有文件。') : null,
-        snapshot?.dispatch?.enabled === false ? h('p', { key: 'disabled' }, '当前未启用自动接单，仍可查看本机历史任务。') : null,
-        error || navigationError ? h('p', { key: 'error', className: 'bt-form-error', role: 'alert' }, error || navigationError) : null,
-        loading ? h('p', { key: 'loading' }, '正在读取本机自动任务…') : snapshot && !jobs.length ? h(Empty, { key: 'empty', title: '暂无本机自动任务', description: '任务被这台设备接单后显示在这里。飞书排队中的任务尚未生成本机记录。' }) : null,
-        h('ul', { key: 'jobs', className: 'bt-dispatch-list', 'aria-label': '本机自动任务' }, jobs.map(job => h('li', { key: job.id, className: 'bt-dispatch-job' }, [
-          h('div', { key: 'head', className: 'bt-dispatch-head' }, [h('h3', { key: 'id' }, job.id), h('span', { key: 'status', role: 'status' }, labels[job.status] ?? '未知状态')]),
-          h('p', { key: 'project' }, `项目 ${job.project} · 第 ${job.round} 轮`),
-          h('p', { key: 'progress' }, job.progress ? job.progress.label + (job.progress.repositoryKey ? ' · ' + job.progress.repositoryKey : '') : phases[job.phase] ?? labels[job.phase] ?? '阶段未记录'),
-          job.summary ? h('p', { key: 'summary', style: { whiteSpace: 'pre-wrap' } }, job.summary) : null,
-          job.reportPending ? h('p', { key: 'report', role: 'status' }, '状态等待上报服务端；会重试上报，不会重新执行任务。') : null,
-          job.warning ? h('p', { key: 'warning', className: 'bt-form-error', role: 'status' }, job.warning) : null,
-          job.failure ? h('p', { key: 'failure', className: 'bt-form-error' }, job.failure.message) : job.status === 'needs_review' && !job.warning ? h('p', { key: 'legacy', className: 'bt-form-error' }, '此记录未保留失败原因；旧版本未记录具体异常，无法还原失败原因。') : null,
-          job.sessionId ? h(Button, { key: 'session', icon: 'arrow', busy: opening === job.id, disabled: !!opening, onClick: async () => {
-            setOpening(job.id)
-            setNavigationError('')
-            await locateSession(job.sessionId, message => { if (mounted.current) setNavigationError(message) })
-            if (mounted.current) setOpening('')
-          } }, '打开会话') : h('p', { key: 'no-session' }, '尚无可定位的 DSH 会话记录。'),
-          !job.sessionId && (job.phase === 'creating' || job.progress?.stage === 'create_session') ? h('p', { key: 'uncertain' }, '会话创建结果未确认，请先检查 DSH 现有会话；不要重复执行。') : null,
-          job.workspaceReady ? h('div', { key: 'workspace', className: 'bt-project-line' }, [
-            h(Button, { key: 'open', icon: 'folder', disabled: previewBusy, onClick: async () => {
-              setNavigationError('')
-              try { await call({ action: 'dispatch.workspace.open', jobId: job.id }) } catch { if (mounted.current) setNavigationError('工作目录无法打开，请检查保留的任务 worktree。') }
-            } }, '打开工作目录'),
-            !['running', 'claimed', 'cancelled'].includes(job.status) ? h(Button, { key: 'preview', busy: previewBusy, disabled: previewBusy, onClick: () => {
-              if (['ready', 'starting'].includes(preview.state) && preview.jobId !== job.id) {
-                if (preview.mode === 'agent') setNavigationError(previewErrors.preview_agent_busy)
-                else setPreviewSwitch({ job, previousId: preview.jobId })
-              } else previewOperation('dispatch.preview.start', job)
-            } }, '本机验收') : null,
-          ]) : null,
-          preview.jobId === job.id && preview.state === 'ready' ? h('div', { key: 'preview-ready', className: 'bt-project-line' }, [
-            preview.url && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(preview.url) ? h('a', { key: 'link', href: preview.url, target: '_blank', rel: 'noreferrer' }, '打开本机预览') : null,
-            preview.mode !== 'agent' ? h(Button, { key: 'stop', disabled: previewBusy, onClick: () => previewOperation('dispatch.preview.stop', job) }, '停止预览') : null,
-          ]) : null,
-          job.removalPending ? h('p', { key: 'pending', role: 'status' }, '结束操作等待确认，记录保留；只会重试结束确认，不会重跑业务。') : null,
-          job.status === 'needs_review' ? h(Button, { key: 'remove', tone: 'danger', disabled: !!opening || removing, onClick: () => { setRemoval(job); setConfirmed(false); setRemovalError('') } }, job.removalPending ? '重试确认结束' : '结束并移除') : null,
-        ]))),
       ])
     }
 
@@ -1116,10 +779,6 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       const renderModal = () => {
         if (!modal) return null
         const cancel = h(Button, { key: 'cancel', disabled: !!busy, onClick: modalClose }, '取消')
-        if (modal.kind === 'dispatch') return h(DispatchDialog, { close: modalClose, locateSession })
-        if (modal.kind === 'projects') {
-          return h(ProjectDialog, { environments: data?.environments ?? [], close: modalClose, onSaved: async result => { setModal(null); setNotice({ tone: 'success', message: result.disabledOnly ? '已保存关闭接单设置，原项目配置保留。请重载 Baton 插件生效。' : '项目配置已保存在本机。请重载 Baton 插件以应用接单设置。' }); await refresh() } })
-        }
         if (modal.kind === 'environments') {
           return h(EnvironmentDialog, {
             initial: data?.environments ?? [],
@@ -1196,7 +855,7 @@ html[data-baton-attention] button[aria-label="接力"]>span+span::after{content:
       }
 
       const shell = h('section', { ref, onKeyDown, className: 'bt-shell' + (embedded ? ' bt-embedded' : ''), role: embedded ? undefined : 'dialog', 'aria-modal': embedded ? undefined : true, 'aria-label': 'Baton 接力', style: { position: 'relative' } }, [
-        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'projects', label: '自动接单配置', icon: 'branch', onClick: () => setModal({ kind: 'projects' }) }), h(IconButton, { key: 'dispatch', label: '自动任务', icon: 'clock', onClick: () => setModal({ kind: 'dispatch' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
+        h('header', { key: 'top', className: 'bt-topbar' }, [h('div', { key: 'brand', className: 'bt-brand' }, [h('span', { key: 'mark', className: 'bt-mark', 'aria-hidden': true }), h('span', { key: 'name', className: 'bt-wordmark' }, ['Baton', h('small', { key: 'cn' }, '接力')])]), h('div', { key: 'actions', className: 'bt-top-actions' }, [h('button', { key: 'rooms', className: 'bt-icon-button bt-mobile-back', type: 'button', 'aria-label': '协作房间', onClick: () => setModal({ kind: 'rooms' }) }, h(Icon, { name: 'people' })), h('span', { key: 'status', className: 'bt-connection', role: 'status' }, [h('span', { key: 'dot', className: 'bt-dot' + (online ? ' online' : '') }), connectionText]), h('span', { key: 'line', className: 'bt-divider' }), h(IconButton, { key: 'envs', label: '配置执行环境', icon: 'folder', onClick: () => setModal({ kind: 'environments' }) }), h(IconButton, { key: 'refresh', label: '刷新接力', icon: 'refresh', onClick: refresh }), embedded ? null : h(IconButton, { key: 'close', label: '关闭接力', icon: 'close', onClick: () => setOpen(false) })])]),
         h('div', { key: 'body', className: 'bt-body' }, [
           h('aside', { key: 'sidebar', className: 'bt-sidebar' + (sidebarCollapsed ? ' collapsed' : ''), 'aria-label': '协作房间' }, [
             h('div', { key: 'caption', className: 'bt-nav-heading' }, [h('span', { key: 'text', className: 'bt-nav-caption' }, 'WORKSPACE'), h(IconButton, { key: 'toggle', label: sidebarCollapsed ? '展开接力导航' : '收起接力导航', icon: 'chevron', 'aria-expanded': !sidebarCollapsed, style: { transform: sidebarCollapsed ? 'rotate(180deg)' : undefined }, onClick: () => setSidebarCollapsed(value => !value) })]),

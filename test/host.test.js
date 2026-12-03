@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -98,26 +98,56 @@ async function fixture(run, options = {}) {
   }
 }
 
-test('dispatch is disabled unless explicitly enabled and does not claim legacy tasks', () => fixture(async ({ calls, panel }) => {
+test('room-only host registers exactly the three manual tools and has no dispatch snapshot', () => fixture(async ({ calls, panel, tools }) => {
+  assert.deepEqual([...tools.keys()].sort(), ['team_rooms', 'team_task_send', 'team_tasks'])
   assert.deepEqual(calls.dispatch, [])
-  assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, false)
+  assert.equal(Object.hasOwn(await panel({ action: 'snapshot' }), 'dispatch'), false)
 }))
 
-test('automatic jobs remain visible offline without loading or mutating worker checkpoints', () => fixture(async ({ base, panel, client }) => {
+test('room-only host ignores legacy opt-in settings without touching dispatch files or starting work', () => fixture(async fx => {
+  const { calls, panel, base, start } = fx
+  for (let attempt = 0; attempt < 50 && !fx.client; attempt++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.ok(fx.client, 'manual relay must connect despite legacy dispatch settings')
+  const names = ['settings.json', 'projects.json', 'jobs.json', 'dispatch-registration.json']
+  const original = await Promise.all(names.map(name => readFile(join(base, name), 'utf8')))
+  const entries = await readdir(base)
+  fx.client.onStatus({ state: 'online' })
+  await start()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await panel({ action: 'snapshot' })).connection.state, 'online')
+  assert.deepEqual(calls.dispatch, [])
+  assert.equal(calls.creates, 0)
+  assert.equal(calls.prompts, 0)
+  assert.equal((await readdir(base)).includes('dispatch.lock'), false)
+  assert.deepEqual(await Promise.all(names.map(name => readFile(join(base, name), 'utf8'))), original)
+  assert.deepEqual(await readdir(base), entries)
+}, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
+  await mkdir(base, { recursive: true })
+  await writeFile(join(base, 'settings.json'), JSON.stringify({ dispatchEnabled: true, projectsFile: join(base, 'projects.json') }), { mode: 0o600 })
+  await writeFile(join(base, 'projects.json'), JSON.stringify({ version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'legacy', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }), { mode: 0o600 })
+  await writeFile(join(base, 'jobs.json'), JSON.stringify({ version: 1, jobs: {} }), { mode: 0o600 })
+  await writeFile(join(base, 'dispatch-registration.json'), 'private legacy registration', { mode: 0o600 })
+} }))
+
+test('legacy dispatch and project APIs return migration diagnostics even offline without side effects', () => fixture(async ({ panel, calls, client, base }) => {
   const path = join(base, 'jobs.json')
-  const record = { id: 'job-visible', project: 'example', round: 1, status: 'running', phase: 'running', sessionId: 'session-local', text: 'private input', materials: { text: 'private document' }, prompt: { token: 'private token' } }
-  const checkpoint = JSON.stringify({ version: 1, jobs: { [record.id]: record } })
-  await writeFile(path, checkpoint, { mode: 0o600 })
-  client.authenticated = false
-  const result = await panel({ action: 'dispatch.jobs' })
-  assert.equal(result.ok, true)
-  assert.equal(result.jobs[0].sessionId, 'session-local')
-  assert.equal(JSON.stringify(result).includes('private'), false)
-  assert.equal(await readFile(path, 'utf8'), checkpoint)
-  await writeFile(path, '{invalid', { mode: 0o600 })
-  const failed = await panel({ action: 'dispatch.jobs' })
-  assert.equal(failed.ok, false)
-  assert.match(failed.error, /自动任务记录/)
+  await writeFile(path, '{private legacy checkpoint', { mode: 0o600 })
+  const actions = ['dispatch.jobs', 'dispatch.dismiss', 'dispatch.workspace', 'dispatch.workspace.open', 'dispatch.preview.status', 'dispatch.preview.start', 'dispatch.preview.stop', 'dispatch.unknown', 'projects.list', 'projects.inspect', 'projects.save', 'projects.disable', 'projects.unknown']
+  for (const online of [true, false]) {
+    client.authenticated = online
+    for (const action of actions) {
+      const result = await panel({ action, jobId: 'legacy', confirmed: true, enabled: true, configuration: {} })
+      assert.equal(result.status, 410, action)
+      assert.equal(result.ok, false, action)
+      assert.equal(result.code, 'dispatch_moved', action)
+      assert.match(result.error, /接单台/, action)
+      assert.equal(JSON.stringify(result).includes('private'), false)
+    }
+  }
+  assert.equal(await readFile(path, 'utf8'), '{private legacy checkpoint')
+  assert.deepEqual(calls.dispatch, [])
+  assert.equal(calls.creates, 0)
+  assert.equal(calls.prompts, 0)
 }))
 
 test('session lookup failures return a fixed diagnostic without private backend error text', () => fixture(async ({ panel }) => {
@@ -126,73 +156,6 @@ test('session lookup failures return a fixed diagnostic without private backend 
   assert.match(result.error, /无法确认会话状态/)
   assert.equal(JSON.stringify(result).includes('private-error'), false)
 }, { sessionStat() { throw Error('/private-error/session token=private-error') } }))
-
-test('ending automatic jobs requires an active worker instead of deleting private checkpoints directly', () => fixture(async ({ panel }) => {
-  const result = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: true })
-  assert.equal(result.ok, false)
-  assert.equal(result.code, 'dispatch_unavailable')
-}))
-
-test('preview and result tools reject missing trusted session identity without starting work', () => fixture(async ({ panel, tools, calls }) => {
-  for (const name of ['baton_job_result', 'baton_job_preview']) {
-    assert.equal(tools.get(name)?.parameters.type, 'object')
-    const response = JSON.parse(await tools.get(name).execute({ jobId: 'job-other', sessionId: 'session-forged', round: 1, token: 'private-token', action: 'start' }, {}))
-    assert.equal(response.ok, false)
-    assert.equal(response.code, 'dispatch_unavailable')
-    assert.ok(!JSON.stringify(response).includes('private-token'))
-  }
-  const preview = await panel({ action: 'dispatch.preview.status' })
-  assert.deepEqual(preview.preview, { state: 'idle' })
-  assert.equal((await panel({ action: 'dispatch.preview.start', jobId: 'job-other' })).code, 'preview_job_unavailable')
-  assert.equal(calls.creates, 0)
-  assert.equal(calls.prompts, 0)
-}))
-
-for (const fail of [false, true]) {
-  test(`automatic job removal route confirms server cancellation and sanitizes errors (${fail})`, () => fixture(async ({ panel, calls, base }) => {
-    for (let attempt = 0; attempt < 20 && (await panel({ action: 'snapshot' })).dispatch.state !== 'ready'; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
-    await new Promise(resolve => setImmediate(resolve))
-    const unconfirmed = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: false })
-    assert.equal(unconfirmed.code, 'confirmation_required')
-    const result = await panel({ action: 'dispatch.dismiss', jobId: 'job-old', confirmed: true })
-    assert.equal(result.ok, !fail)
-    assert.equal(JSON.stringify(result).includes('private-error'), false)
-    assert.equal(calls.creates, 0)
-    assert.equal(calls.prompts, 0)
-    const saved = JSON.parse(await readFile(join(base, 'jobs.json'), 'utf8')).jobs['job-old']
-    assert.equal(saved.status, fail ? 'needs_review' : 'cancelled')
-    const snapshot = await panel({ action: 'dispatch.jobs' })
-    assert.equal(snapshot.paused, false)
-    assert.equal(snapshot.jobs.some(job => job.id === 'job-old'), fail)
-  }, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
-    await mkdir(base, { recursive: true })
-    const configuration = { version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'removal-demo', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }
-    await writeFile(join(base, 'projects.json'), JSON.stringify(configuration), { mode: 0o600 })
-    await writeFile(join(base, 'jobs.json'), JSON.stringify({ version: 1, jobs: { 'job-old': { id: 'job-old', project: 'removal-demo', round: 1, status: 'needs_review', phase: 'needs_review' } } }), { mode: 0o600 })
-  }, dispatch(type, data) {
-    assert.equal(type, 'job.cancel')
-    assert.equal(data.workerToken, 'x'.repeat(40))
-    if (fail) throw Object.assign(Error('/private-error token=private-error'), { code: 'private-error' })
-    return { job: { id: data.jobId, round: data.round, status: 'cancelled' } }
-  } }))
-}
-
-test('opted-in host claims only private configured project keys', () => fixture(async ({ calls, panel }) => {
-  for (let attempt = 0; attempt < 30 && !calls.dispatch.length; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.deepEqual(calls.dispatch[0], { type: 'job.claim', data: { projects: ['synthetic'], maxConcurrentJobs: 1, knownJobs: [], workerToken: 'x'.repeat(40) } })
-  assert.equal((await panel({ action: 'snapshot' })).dispatch.enabled, true)
-}, { config: { dispatchEnabled: true }, async setup({ base, directory, project }) {
-  await mkdir(base, { recursive: true })
-  await writeFile(join(base, 'projects.json'), JSON.stringify({ version: 1, workerToken: 'x'.repeat(40), workspaceRoot: join(directory, 'managed'), projects: [{ key: 'synthetic', repositories: [{ key: 'app', path: project, remote: 'origin', baseRef: 'refs/remotes/origin/main', targetRef: 'refs/heads/main', writable: true }], materials: { reader: 'meegle', linkedTools: [] } }] }), { mode: 0o600 })
-} }))
-
-test('invalid dispatch configuration leaves manual rooms usable', () => fixture(async ({ panel, calls }) => {
-  for (let attempt = 0; attempt < 30 && (await panel({ action: 'snapshot' })).dispatch.state === 'initializing'; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
-  const snapshot = await panel({ action: 'snapshot' })
-  assert.equal(snapshot.connection.state, 'online')
-  assert.equal(snapshot.dispatch.state, 'configuration_error')
-  assert.deepEqual(calls.dispatch, [])
-}, { config: { dispatchEnabled: true } }))
 
 test('registered agent tools expose object JSON Schemas', () => fixture(async ({ tools }) => {
   for (const name of ['team_rooms', 'team_tasks']) {

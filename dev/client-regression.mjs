@@ -42,14 +42,18 @@ async function check(name, run, custom = false) {
   const page = await browser.newPage()
   page.setDefaultTimeout(4000)
   const errors = []
+  const actions = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    if (request.url().endsWith('/api/baton') && request.method() === 'POST') actions.push(request.postDataJSON().action)
+  })
   try {
     await page.request.post(base + '/__preview', { data: { reset: true } })
     if (custom) await page.route('**/app.js', route => route.fulfill({ contentType: 'text/javascript', body: harness }))
     await page.goto(base)
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'client boot should not throw')
-    await run(page)
+    await run(page, actions)
     assert.deepEqual(errors, [], 'interaction should not cause an unhandled error')
     console.log('PASS: ' + name)
   } catch (error) {
@@ -59,6 +63,22 @@ async function check(name, run, custom = false) {
 }
 
 try {
+  await check('manual relay UI has no dispatch controls or background dispatch requests', async (page, actions) => {
+    await expect(page.getByRole('button', { name: '自动接单配置', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '自动任务', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: '配置执行环境', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '本机执行环境', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByRole('button', { name: '刷新接力', exact: true }).click()
+    assert.ok(actions.includes('environments.list'))
+    assert.ok(actions.every(action => !/^(dispatch|projects)\./.test(action)))
+    for (const action of ['dispatch.jobs', 'dispatch.preview.start', 'projects.save']) {
+      const result = await page.request.post(base + '/api/baton', { data: { action } })
+      assert.equal(result.status(), 410)
+      assert.equal((await result.json()).code, 'dispatch_moved')
+    }
+  })
+
   await check('unmodified preview boots and can navigate to a created session', async page => {
     await expect(page.getByRole('button', { name: '发起接力', exact: true })).toBeVisible()
     await page.getByRole('button', { name: /登录页接口联调/ }).click()

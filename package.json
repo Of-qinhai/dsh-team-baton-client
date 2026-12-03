@@ -1,6 +1,6 @@
 {
   "name": "@ohmynpm/dsh-baton",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": false,
   "type": "module",
   "scripts": {
@@ -9,13 +9,6 @@
     "test:flow": "node dev/full-flow.mjs",
     "test:client": "node dev/client-regression.mjs",
     "test:tasks": "node dev/task-management-regression.mjs",
-    "test:projects-ui": "node dev/project-settings-regression.mjs",
-    "test:dispatch-ui": "node dev/dispatch-regression.mjs",
-    "test:preview-ui": "node dev/preview-regression.mjs",
-    "test:dispatch-integration": "node dev/dispatch-parallel-integration.mjs",
-    "local:setup": "node ../scripts/local.mjs setup",
-    "local:start": "node ../scripts/local.mjs start",
-    "local:check": "node ../scripts/local.mjs check",
     "preview": "node dev/server.mjs"
   },
   "devDependencies": {
@@ -26,9 +19,6 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
-    "./jobs": "./jobs.js",
-    "./workspaces": "./workspaces.js",
-    "./projects": "./projects.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -37,16 +27,8 @@
     "client.js",
     "connection.js",
     "session.js",
-    "jobs.js",
-    "previews.js",
-    "workspaces.js",
-    "projects.js",
-    "project-settings.js",
-    "projects-setup.mjs",
-    "DISPATCH.md",
     "locale/*.json",
     "icon.svg",
-    "cordis.patch.yml",
     "cordis.patch.example.yml",
     "README.md",
     "README.zh-CN.md",
@@ -56,7 +38,7 @@
   ],
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": "./cordis.patch.example.yml"
     },
     "client": {
       "platform": "web",
@@ -81,7 +63,6 @@
     "access": "public"
   },
   "bin": {
-    "baton-setup": "./setup.mjs",
-    "baton-projects-setup": "./projects-setup.mjs"
+    "baton-setup": "./setup.mjs"
   }
 }

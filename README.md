@@ -9,26 +9,11 @@ in a directory you configured. The relay server lives in a separate repository:
 Public source does not connect to any server by default. You deploy the server
 yourself, or get your team's endpoint and shared secret from its administrator.
 
+Baton handles rooms, human handoffs and local execution environments. Automatic
+dispatch, project settings, managed task workspaces and task previews belong to
+the independent **接单台 (Dispatch)** plugin.
+
 ## Requirements
-
-Since 0.6.0, **结束并移除** in automatic tasks can end a reviewed old job on the
-server and remove its local list entry after confirmation. Worktrees and sessions
-remain. Interrupted acknowledgements retry cancellation only. Send the URL in a
-new Feishu message to start a separate job. Requires server 0.2.2+ and feishu-bro
-0.2.1+; see [ending an old task](DISPATCH.md#end-an-old-task-and-start-fresh-060).
-
-Since 0.5.0, **自动任务** (the toolbar clock icon) shows locally claimed Feishu
-jobs, preparation stages and safe failure diagnostics, with **打开会话** once a
-DSH session ID has been saved. Since 0.5.1, a missing ID does not imply that no
-session exists, and interrupted creation reports an unconfirmed result. Jobs
-needing review pause dispatch and are never retried by upgrading. See
-[automatic task visibility](DISPATCH.md#observe-automatic-tasks-050).
-
-Since 0.4.0, **自动接单配置** in the Baton toolbar lets you configure projects,
-reuse local environment directories, inspect Git branches and select development
-baselines and delivery targets. Configure each project once, with one or more
-repositories, then reload the plugin. Installation credentials remain private on
-the host. See [visual configuration](DISPATCH.md#visual-configuration-040).
 
 - DSH Desktop. Verified on Electron 44 / Node 24; other versions may change the
   `sessionController` / `workspaceRegistry` / `uiWorkspace` interfaces used here.
@@ -38,9 +23,10 @@ the host. See [visual configuration](DISPATCH.md#visual-configuration-040).
 
 ## Install
 
-The package ships a **safe placeholder** `cordis.patch.yml` (empty `serverUrl`),
+The package loads the **safe placeholder** `cordis.patch.example.yml` (empty `serverUrl`),
 so the bundle can be installed before it is configured. Configure it through your
-DSH profile after installation.
+DSH profile after installation. Local `cordis.patch.yml` and
+`cordis.patch.local.yml` files are excluded from the npm package.
 
 ### 1. Put the team secret in place
 
@@ -163,29 +149,27 @@ validated and persisted locally, with only keys/labels advertised to room peers.
 Offline saves sync on reconnect; publication failures explicitly say that the
 local save succeeded but peers have not yet received the change.
 
-## Local Agent dispatch (opt in)
+## Dispatch migration
 
-Version 0.3 adds a separate, explicitly enabled worker for server-assigned Feishu
-work items. It prepares isolated Git worktrees, reads task materials and keeps
-follow-ups in the same DSH session. See [DISPATCH.md](DISPATCH.md) for the private
-project configuration, one-time `baton-projects-setup` command, exact wire contract,
-completion report and restart recovery. Dispatch is disabled by default; manual
-room handoffs retain their existing approval flow.
+Automatic dispatch and its configuration and preview UI have moved to the independent
+**接单台 (Dispatch)** plugin. Baton ignores legacy `dispatchEnabled` and
+`projectsFile` settings and never starts a worker, claims a job or launches a task
+preview. Existing settings, credentials, `jobs.json`, `projects.json`, dispatch
+locks, worktrees and DSH sessions are preserved; no automatic migration or replay
+is performed. Continue handling those jobs through 接单台.
 
-The project dialog also configures 1–4 concurrent jobs per device and an optional
-fixed-port preview. Each job keeps its worktrees and session; **本机验收** switches
-one shared localhost environment with explicit confirmation, preserving existing
-Auth ports. **打开工作目录** reveals the selected task without manually finding
-its worktree. See the shared preview section in [DISPATCH.md](DISPATCH.md).
+Old `/api/baton` actions under `dispatch.*` and `projects.*` return HTTP 410 with
+`code: "dispatch_moved"` and a message directing callers to 接单台, even offline.
+They perform no dispatch operation or data cleanup. Baton no longer exports the
+dispatch modules or ships a project setup command.
 
 ## Agent tools
 
 Manual handoffs use `team_rooms`, `team_task_send`, and `team_tasks`.
 Approval is not exposed to the agent, and remote titles, briefs, and display names
 never enter the current Agent context.
-Dispatched sessions additionally use `baton_job_result` for durable outcomes and
-`baton_job_preview` for exclusive local validation. Both require the current job's
-private round token and verify the trusted calling session.
+Baton registers only these three tools. 接单台 provides `dispatch_job_result`
+and `dispatch_job_preview` for automatic jobs.
 
 ## Updates
 
@@ -199,22 +183,25 @@ work when the plugin is installed from an npm registry package:
   commit or release tarball instead.
 
 The public package is `@ohmynpm/dsh-baton`. Tagged releases use npm Trusted
-Publishing after tests and replace the installation patch with its safe example.
+Publishing after tests. The bundle always references the published safe example
+patch; local installation patches are outside the package whitelist.
 
 ## Development
 
 ```sh
 npm ci
-npm test          # Host, connection, checkpoint and local setup regressions
+npm test          # Manual Host, connection, checkpoint, setup and package boundaries
 npm run preview   # http://127.0.0.1:4371, in-memory sample data
 ```
 
-`npm run test:flow` and `npm run test:integration` additionally need the Rust
-server checkout; see the comments in those scripts. Browser regression
+`npm run test:flow` and `npm run test:integration` additionally need a built Rust
+server. Set `BATON_SERVER_BIN` to its absolute path when using this repository independently; the parent-checkout layout remains a fallback. Browser regression
 (`npm run test:client`) needs `playwright/test` and Chromium installed separately.
 `npm run test:tasks` additionally covers directory configuration, independent
 deletion/restoration, navigation collapse and 160-task scrolling at desktop and
 mobile sizes, using fixture data and the actual embedded React client.
+Both browser suites use the running fixture server from `npm run preview`; the
+client suite also verifies that dispatch controls and requests are absent.
 
 ## License
 

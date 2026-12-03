@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { apply } from '../index.js'
 import { LocalState, PHASE } from '../session.js'
 
-const binary = fileURLToPath(new URL('../../baton-server/target/debug/baton-server' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url))
+const binary = process.env.BATON_SERVER_BIN ?? fileURLToPath(new URL('../../baton-server/target/debug/baton-server' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url))
 await access(binary)
 const directory = await mkdtemp(join(tmpdir(), 'baton-full-flow-'))
 const secret = randomBytes(32).toString('hex')

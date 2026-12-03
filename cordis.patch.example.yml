@@ -1,13 +1,12 @@
-# Copy to cordis.patch.yml and set your own server before installing from source.
-# cordis.patch.yml is local-only and ignored by Git; never put a secret in YAML.
+# Safe installation patch shipped with the plugin. It connects to no server.
+# Configure the baton row in your DSH profile patch after installation.
+# Never put a team secret in YAML.
 - insert:
     - id: baton
       name: '@ohmynpm/dsh-baton'
       config:
         serverUrl: ''
         secretEnv: BATON_SECRET
-        # dispatchEnabled: false
-        # projectsFile: /absolute/path/to/private/projects.json
         # secretFile defaults to ~/.config/baton/secret; use an absolute path if set.
         # displayName: Your name
         # environments:

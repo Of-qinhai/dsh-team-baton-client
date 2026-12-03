@@ -34,12 +34,8 @@ const state = {
     task(6, '评审消息中心的设计方案', me, xu, 'design', 'pending', 130),
   ],
   local: {}, outbox: [], environments: [{ key: 'frontend', label: '前端工作区', cwd: '/example/workspace/web' }, { key: 'backend', label: '后端工作区', cwd: '/example/workspace/api' }],
-  projectSettings: { enabled: false, credentialReady: true, reloadRequired: false, configuration: { version: 1, workspaceRoot: '/example/baton-workspaces', projects: [] } },
 }
 state.local[state.tasks[3].taskId] = { taskId: state.tasks[3].taskId, phase: 'needs-review', sessionId: 'session-preview-existing', cwd: '/example/workspace/api' }
-state.dispatchJobs = []
-state.dispatchPreview = { state: 'idle' }
-state.failDispatchRead = false
 const initialState = structuredClone(state)
 const brief = '请对接登录页的认证接口，并补齐关键异常状态。\n\n完成标准\n1. 登录成功后正确跳转至工作台。\n2. 密码错误、网络中断和会话过期都有明确提示。\n3. 提交前检查桌面和移动端布局。\n\n接口说明已放在项目 docs/auth.md，遇到字段不一致的地方请先记录，再和我确认。'
 let directory = '/example/workspace/web'
@@ -74,10 +70,6 @@ const server = createServer(async (request, response) => {
         Object.assign(controls, { failNextSend: false, dropNextSend: false, nonJsonNextSend: false, changeNextCwd: false, requests: [] })
       }
       if (body.connection) state.connection.state = body.connection
-      if (body.dispatchJobs) state.dispatchJobs = body.dispatchJobs
-      if (body.dispatchPreview) state.dispatchPreview = body.dispatchPreview
-      if (body.projectSettings) state.projectSettings = body.projectSettings
-      if (body.failDispatchRead !== undefined) state.failDispatchRead = body.failDispatchRead
       if (body.failNextSend !== undefined) controls.failNextSend = body.failNextSend
       if (body.dropNextSend !== undefined) controls.dropNextSend = body.dropNextSend
       if (body.nonJsonNextSend !== undefined) controls.nonJsonNextSend = body.nonJsonNextSend
@@ -86,43 +78,11 @@ const server = createServer(async (request, response) => {
     }
     if (request.url !== '/api/baton') return send(response, { ok: false }, 404)
     if (body.action === 'snapshot') return send(response, { ...state, tasks: state.tasks.filter(task => (task.from.userId === state.userId ? task.fromVisibility : task.toVisibility) !== 'deleted') })
-    if (body.action === 'dispatch.jobs') return state.failDispatchRead
-      ? send(response, { ok: false, error: '自动任务记录无法读取，请检查本机 jobs.json 的格式与权限。' }, 400)
-      : send(response, { ok: true, jobs: state.dispatchJobs, paused: false, maxConcurrentJobs: state.projectSettings.configuration.maxConcurrentJobs ?? 1, preview: state.dispatchPreview, dispatch: { enabled: true, state: 'ready' } })
-    if (body.action === 'dispatch.workspace.open') return send(response, { ok: true, opened: true })
-    if (body.action === 'dispatch.preview.start') {
-      if (state.dispatchPreview.jobId && state.dispatchPreview.jobId !== body.jobId && body.replaceJobId !== state.dispatchPreview.jobId) return send(response, { ok: false, code: 'preview_busy' }, 409)
-      state.dispatchPreview = { state: 'ready', jobId: body.jobId, round: 1, mode: 'human', url: 'http://localhost:5173/' }
-      return send(response, { ok: true, preview: state.dispatchPreview })
+    if (typeof body.action === 'string' && /^(dispatch|projects)\./.test(body.action)) {
+      return send(response, { ok: false, code: 'dispatch_moved', error: '自动派单、项目配置和任务预览已移至独立的接单台插件。Baton 仅保留房间与人工接力；旧数据保留，请在接单台继续处理。' }, 410)
     }
-    if (body.action === 'dispatch.preview.stop') {
-      state.dispatchPreview = { state: 'idle' }
-      return send(response, { ok: true, preview: state.dispatchPreview })
-    }
-    if (body.action === 'dispatch.dismiss') {
-      if (body.confirmed !== true) return send(response, { ok: false, code: 'confirmation_required' }, 400)
-      const job = state.dispatchJobs.find(job => job.id === body.jobId)
-      if (!job || job.status !== 'needs_review') return send(response, { ok: false, code: 'invalid_job' }, 409)
-      state.dispatchJobs = state.dispatchJobs.filter(job => job.id !== body.jobId)
-      return send(response, { ok: true, removed: true })
-    }
-    if (body.action === 'session') return send(response, { ok: true, exists: body.sessionId === 'session-dispatch' || Object.values(state.local).some(record => record.sessionId === body.sessionId) })
+    if (body.action === 'session') return send(response, { ok: true, exists: Object.values(state.local).some(record => record.sessionId === body.sessionId) })
     if (body.action === 'environments.list') return send(response, { ok: true, environments: state.environments })
-    if (body.action === 'projects.list') return send(response, { ok: true, ...state.projectSettings })
-    if (body.action === 'projects.inspect') {
-      if (!['/example/workspace/web', '/example/workspace/api'].includes(body.path)) return send(response, { ok: false, error: '无法读取仓库，请选择已存在的 Git 仓库根目录。' }, 400)
-      return send(response, { ok: true, path: body.path, remotes: ['origin', 'upstream'], refs: ['refs/heads/dev', 'refs/remotes/origin/dev', 'refs/remotes/origin/release', 'refs/remotes/upstream/main'] })
-    }
-    if (body.action === 'projects.save') {
-      if (body.configuration.projects.length === 0 || body.configuration.projects.some(project => !project.repositories.length)) return send(response, { ok: false, error: '至少需要一个项目和仓库。' }, 400)
-      state.projectSettings = { enabled: body.enabled, configuration: body.configuration, credentialReady: true, reloadRequired: true }
-      return send(response, { ok: true, ...state.projectSettings })
-    }
-    if (body.action === 'projects.disable') {
-      state.projectSettings.enabled = false
-      state.projectSettings.reloadRequired = true
-      return send(response, { ok: true, enabled: false, disabledOnly: true, reloadRequired: true })
-    }
     if (body.action === 'environments.save') {
       const next = Array.isArray(body.environments) ? body.environments.map(entry => ({ key: entry.key, label: entry.label, cwd: entry.cwd })) : []
       state.environments = next

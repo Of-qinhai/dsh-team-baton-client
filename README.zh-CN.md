@@ -7,13 +7,9 @@ Baton 的 DSH 侧：接收队友的任务、人工确认后在你配置的目录
 
 公开源码默认不连接任何服务器。你需要自己部署服务端，或向团队管理员获取服务地址和共享密钥。
 
+Baton 只负责房间、人工接力和本机执行环境。自动派单、项目配置、任务工作区与任务预览由独立的**接单台插件**负责。
+
 ## 要求
-
-0.6.0 起，「自动任务」中可对需要检查的旧任务执行 **结束并移除**：确认 Agent 已停止后，同步结束服务端任务、释放接单占用，并从本机列表移除。工作区和会话保留；断线只重试结束确认，不重跑业务。之后在飞书新发链接并 @ 机器人即可创建新任务。需要服务端 0.2.2、feishu-bro 0.2.1 或更高版本，见 [旧任务恢复](DISPATCH.md#end-an-old-task-and-start-fresh-060)。
-
-0.5.0 起，顶栏时钟图标 **自动任务** 可查看本机飞书接单状态、准备阶段和安全的失败说明；会话 ID 保存后可直接 **打开会话**。0.5.1 起，无会话记录时明确提示无法定位；创建过程中断则提示创建结果未确认。需要人工检查时暂停接单，升级不会自动重跑旧任务。详见 [自动任务可见性](DISPATCH.md#observe-automatic-tasks-050)。
-
-0.4.0 起可在 Baton 顶栏的 **自动接单配置** 中管理项目、复用已有工作目录、读取 Git 分支并选择开发基准和交付目标。每个项目只需配置一次，支持多个仓库；保存后重载插件生效。设备凭据保持在本机私有文件中，不显示在界面。完整说明见 [自动接单配置](DISPATCH.md#visual-configuration-040)。
 
 - DSH Desktop。已在 Electron 44 / Node 24 验证；其他版本可能改变
   `sessionController` / `workspaceRegistry` / `uiWorkspace` 的接口。
@@ -22,8 +18,8 @@ Baton 的 DSH 侧：接收队友的任务、人工确认后在你配置的目录
 
 ## 安装
 
-插件包自带一个**安全的占位** `cordis.patch.yml`（`serverUrl` 为空），所以可以先安装、
-再通过 DSH profile 配置，不会因为缺少 patch 文件安装失败。
+插件包直接加载**安全的占位** `cordis.patch.example.yml`（`serverUrl` 为空），所以可以先安装、
+再通过 DSH profile 配置。本机 `cordis.patch.yml` 和 `cordis.patch.local.yml` 不进入 npm 包。
 
 ### 1. 放团队密钥
 
@@ -134,21 +130,22 @@ npx --package @ohmynpm/dsh-baton baton-setup
 
 发送方选择环境 key，本机把它映射到自己的绝对 `cwd`；不传远端路径，也没有默认回退目录。
 
-## 本机 Agent 派发（显式启用）
+## 派单功能迁移
 
-0.3 版本新增服务端派发工作项的本机执行器：自动准备隔离 Git worktree、读取工作项资料，
-后续回复沿用原 DSH 会话与固定基线。默认关闭，原房间手动接力及接受流程保持兼容。
-私有项目配置、一次性 `baton-projects-setup` 命令、完成报告与重启恢复操作见
-[DISPATCH.md](DISPATCH.md)。
+自动派单及其项目配置、任务预览界面已移至独立的**接单台插件**。
+Baton 忽略旧的 `dispatchEnabled`、`projectsFile` 设置，不启动执行器、不领取自动任务、不启动任务预览。
+已有设置、凭据、`jobs.json`、`projects.json`、派单锁、worktree 和 DSH 会话全部保留；
+不自动迁移、清理或重跑旧任务。后续请在接单台继续处理。
+
+旧 `/api/baton` 下的 `dispatch.*`、`projects.*` 操作，即使离线也统一返回 HTTP 410、
+`code: "dispatch_moved"`，明确提示改用接单台，不执行派单操作或清理数据。
+Baton 不再导出派单模块，也不再提供项目配置命令。
 
 ## Agent 工具
 
-自动任务可在「自动接单配置」中设置每台设备同时执行 1–4 单（默认 1）。每单保持独立 worktree 和会话；「本机预览设置」沿用 Auth 已授权的固定地址与端口，每次只预览一单。「自动任务」提供打开工作目录、本机验收、确认切换和停止预览入口。Agent 验证占用期间不允许抢占；外部进程占用端口时提示处理，不会直接杀进程。依赖与运行配置需在本机准备，插件不会复制密钥文件。
-
-自动会话使用 `baton_job_result` 持久化结果，使用 `baton_job_preview` 协调固定端口验证；工具核验真实调用会话及任务轮次。会话空闲但没有有效结果时，会明确报告「结果尚未确认」。飞书可发送 `任务 <job-id> 状态` 查询进度，无须触发新一轮执行。详见 [DISPATCH.md](DISPATCH.md)。
-
 手动接力使用三个工具：`team_rooms`、`team_task_send`、`team_tasks`。
 审批入口不暴露给 Agent，远端标题、brief 和显示名不会进入当前 Agent 上下文。
+Baton 只注册这三个工具；接单台通过 `dispatch_job_result`、`dispatch_job_preview` 处理自动任务。
 
 ## 更新
 
@@ -159,18 +156,20 @@ npx --package @ohmynpm/dsh-baton baton-setup
   需要重新安装最新提交或 Release 包。
 
 公开包名为 `@ohmynpm/dsh-baton`。Tag 发布流程通过测试后使用 npm Trusted Publishing，
-发布前会把安装 patch 替换为安全示例。
+bundle 始终引用包内安全示例 patch，本机安装 patch 不在发布白名单中。
 
 ## 开发
 
 ```sh
 npm ci
-npm test          # Host、连接、派发、Git 隔离和配置回归
+npm test          # 人工 Host、连接、启动记录、配置脚本与包边界回归
 npm run preview   # http://127.0.0.1:4371，内存示例数据
 ```
 
-`npm run test:flow` / `npm run test:integration` 还需要 Rust 服务端源码；
+`npm run test:flow` / `npm run test:integration` 还需要构建好的 Rust 服务端；独立仓库可通过 `BATON_SERVER_BIN` 指定程序绝对路径，父仓库布局仍可作为默认；
 浏览器回归 `npm run test:client` 需要单独安装 `playwright/test` 和 Chromium。
+先启动 `npm run preview` 的内存示例服务，再运行浏览器回归；客户端回归还检查没有派单入口和请求。
+`npm run test:tasks` 覆盖执行环境配置、接受前编辑说明、独立删除与恢复、导航折叠，以及桌面和手机下 160 条任务的滚动。
 
 ## 许可证
 
